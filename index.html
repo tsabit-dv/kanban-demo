@@ -1,0 +1,1579 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>FlowBoard — Kanban · Calendar · Boards</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/js/all.min.js" crossorigin="anonymous"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700&family=Caveat:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.10/index.global.min.css" rel="stylesheet"/>
+<script src="https://cdn.jsdelivr.net/npm/fullcalendar@6.1.10/index.global.min.js"></script>
+<script>
+tailwind.config={darkMode:'class',theme:{extend:{fontFamily:{sans:['Sora','sans-serif'],hand:['Caveat','cursive'],mono:['JetBrains Mono','monospace']},colors:{brand:{50:'#f0f4ff',100:'#e0e9ff',200:'#c2d3ff',300:'#94b0ff',400:'#6285ff',500:'#3d5afe',600:'#2940e8',700:'#1e2fcc',800:'#192ab0',900:'#162591'},surface:{900:'#0d0e14',800:'#13141d',700:'#1a1c28',600:'#21243a',500:'#2c2f48',400:'#3a3d5c'}}}}}
+</script>
+<style>
+*,*::before,*::after{box-sizing:border-box;}
+:root{--sidebar-w:256px;--sidebar-col:64px;--tr:0.3s cubic-bezier(0.4,0,0.2,1);}
+body{font-family:'Sora',sans-serif;margin:0;overflow:hidden;height:100vh;}
+::-webkit-scrollbar{width:5px;height:5px;}
+::-webkit-scrollbar-track{background:transparent;}
+::-webkit-scrollbar-thumb{background:#3a3d5c;border-radius:99px;}
+
+/* ── SIDEBAR ── */
+#sidebar{width:var(--sidebar-w);transition:width var(--tr);flex-shrink:0;overflow:hidden;}
+#sidebar.collapsed{width:var(--sidebar-col);}
+.nav-label,.logo-text{transition:opacity var(--tr),max-width var(--tr);white-space:nowrap;overflow:hidden;max-width:200px;}
+#sidebar.collapsed .nav-label,#sidebar.collapsed .logo-text{opacity:0;max-width:0;}
+.sidebar-footer{transition:opacity var(--tr);}
+#sidebar.collapsed .sidebar-footer{opacity:0;pointer-events:none;}
+.sidebar-section-label{transition:opacity var(--tr),max-width var(--tr);overflow:hidden;max-width:200px;white-space:nowrap;}
+#sidebar.collapsed .sidebar-section-label{opacity:0;max-width:0;}
+.mini-cal-wrap{transition:opacity var(--tr),max-height 0.4s ease;max-height:340px;}
+#sidebar.collapsed .mini-cal-wrap{opacity:0;max-height:0;overflow:hidden;pointer-events:none;}
+.upcoming-wrap{transition:opacity var(--tr),max-height 0.4s ease;max-height:220px;}
+#sidebar.collapsed .upcoming-wrap{opacity:0;max-height:0;overflow:hidden;}
+.nav-item.active{background:rgba(61,90,254,0.15);color:#6285ff;}
+.nav-item{transition:background 0.15s,color 0.15s;}
+.nav-item:hover:not(.active){background:rgba(255,255,255,0.05);}
+
+/* ── VIEWS ── */
+.view-pane{transition:opacity 0.2s,transform 0.2s;}
+.view-hidden{opacity:0;pointer-events:none;position:absolute;inset:0;transform:translateY(6px);}
+
+/* ── KANBAN ── */
+.task-card{cursor:grab;transition:transform 0.18s,box-shadow 0.18s,opacity 0.18s;touch-action:none;user-select:none;}
+.task-card:active{cursor:grabbing;}
+.task-card.dragging{opacity:0.4;transform:scale(0.97);}
+.column-body{min-height:80px;transition:background 0.2s;}
+.column-body.drag-over{background:rgba(61,90,254,0.08);border-radius:12px;outline:2px dashed rgba(61,90,254,0.4);}
+#drag-ghost{position:fixed;pointer-events:none;z-index:9999;transform:rotate(3deg) scale(1.04);opacity:0.92;will-change:transform;}
+.priority-high{background:rgba(239,68,68,0.15);color:#ef4444;}
+.priority-medium{background:rgba(245,158,11,0.15);color:#f59e0b;}
+.priority-low{background:rgba(34,197,94,0.15);color:#22c55e;}
+.col-todo{border-top:3px solid #6285ff;}
+.col-progress{border-top:3px solid #f59e0b;}
+.col-review{border-top:3px solid #a855f7;}
+.col-done{border-top:3px solid #22c55e;}
+@keyframes fadeUp{from{opacity:0;transform:translateY(10px);}to{opacity:1;transform:translateY(0);}}
+.task-card{animation:fadeUp 0.2s ease both;}
+@keyframes pulseDot{0%,100%{opacity:1;}50%{opacity:0.4;}}
+.pulse-dot{animation:pulseDot 2s infinite;}
+
+/* ── CALENDAR ── */
+.fc{font-family:'Sora',sans-serif!important;}
+.fc .fc-toolbar-title{font-size:1.1rem!important;font-weight:700!important;color:#f1f5f9!important;}
+.fc .fc-button{background:#21243a!important;border:1px solid #3a3d5c!important;color:#94a3b8!important;border-radius:10px!important;font-size:0.8rem!important;padding:5px 12px!important;font-family:'Sora',sans-serif!important;transition:all 0.15s!important;}
+.fc .fc-button:hover{background:#2c2f48!important;color:#fff!important;}
+.fc .fc-button-primary:not(:disabled).fc-button-active{background:rgba(61,90,254,0.25)!important;border-color:#3d5afe!important;color:#6285ff!important;}
+.fc .fc-col-header-cell{background:#13141d!important;border-color:#21243a!important;}
+.fc .fc-col-header-cell-cushion{color:#64748b!important;font-size:0.75rem!important;font-weight:600!important;text-transform:uppercase!important;letter-spacing:.05em!important;padding:8px 4px!important;}
+.fc .fc-daygrid-day{background:#13141d!important;border-color:#21243a!important;}
+.fc .fc-daygrid-day-number{color:#64748b!important;font-size:.8rem!important;padding:6px 8px!important;}
+.fc .fc-day-today{background:rgba(61,90,254,0.06)!important;}
+.fc .fc-day-today .fc-daygrid-day-number{color:#6285ff!important;font-weight:700!important;}
+.fc .fc-daygrid-event{border-radius:6px!important;border:none!important;font-size:.72rem!important;padding:2px 6px!important;font-weight:500!important;margin-bottom:1px!important;}
+.fc .fc-timegrid-slot,.fc .fc-timegrid-axis,.fc .fc-timegrid-col{border-color:#1a1c28!important;background:#13141d!important;}
+.fc .fc-timegrid-slot-label-cushion{color:#475569!important;font-size:.72rem!important;}
+.fc .fc-scrollgrid,.fc td,.fc th{border-color:#21243a!important;}
+.fc .fc-list-day-cushion{background:#1a1c28!important;}
+.fc .fc-list-event-title a{color:#cbd5e1!important;}
+.fc .fc-list-event:hover td{background:#1a1c28!important;}
+.fc .fc-list-empty{background:#13141d!important;color:#475569!important;}
+.fc .fc-more-link{color:#6285ff!important;font-size:.72rem!important;}
+.fc .fc-toolbar{gap:8px!important;flex-wrap:wrap!important;}
+.overdue-event{box-shadow:0 0 0 1px rgba(239,68,68,0.5)!important;}
+.cal-filter-bar{background:#1a1c28;border:1px solid #21243a;border-radius:14px;padding:10px 14px;}
+.cal-filter-select{background:#21243a;border:1px solid #2c2f48;color:#cbd5e1;border-radius:8px;padding:5px 10px;font-size:.8rem;outline:none;font-family:'Sora',sans-serif;}
+
+/* ── MINI CALENDAR ── */
+.mini-cal-grid{display:grid;grid-template-columns:repeat(7,1fr);gap:1px;}
+.mini-cal-day{text-align:center;font-size:.68rem;padding:3px 1px;border-radius:5px;cursor:pointer;color:#64748b;transition:background 0.1s,color 0.1s;}
+.mini-cal-day:hover{background:rgba(255,255,255,0.07);color:#e2e8f0;}
+.mini-cal-day.today{background:rgba(61,90,254,0.3);color:#fff;font-weight:700;}
+.mini-cal-day.has-task{position:relative;}
+.mini-cal-day.has-task::after{content:'';position:absolute;bottom:1px;left:50%;transform:translateX(-50%);width:3px;height:3px;border-radius:50%;background:#f59e0b;}
+.mini-cal-day.other-month{color:#2c2f48;}
+.mini-cal-day.overdue-dot::after{background:#ef4444!important;}
+
+/* ── WHITEBOARD ── */
+#wb-canvas-container{position:relative;overflow:hidden;width:100%;height:100%;cursor:default;}
+#wb-canvas-container.tool-pen{cursor:crosshair;}
+#wb-canvas-container.tool-eraser{cursor:cell;}
+#wb-canvas-container.tool-pan{cursor:grab;}
+#wb-canvas-container.tool-pan.panning{cursor:grabbing;}
+#wb-canvas-container.tool-shape{cursor:crosshair;}
+#wb-canvas-container.tool-text{cursor:text;}
+
+/* Drawing canvas */
+#wb-draw-canvas{position:absolute;top:0;left:0;pointer-events:none;z-index:1;}
+#wb-interact{position:absolute;top:0;left:0;width:100%;height:100%;z-index:2;}
+
+/* Elements layer */
+#wb-elements{position:absolute;top:0;left:0;z-index:3;pointer-events:none;}
+.wb-el{position:absolute;pointer-events:all;}
+
+/* Sticky note */
+.wb-sticky{
+  min-width:160px;min-height:120px;width:180px;
+  border-radius:4px 4px 4px 4px;
+  padding:10px 10px 28px;
+  font-family:'Caveat',cursive;
+  font-size:16px;line-height:1.4;
+  box-shadow:3px 4px 18px rgba(0,0,0,0.35),0 1px 3px rgba(0,0,0,0.2);
+  cursor:move;user-select:none;
+  transform-origin:center;
+  transition:box-shadow 0.15s;
+  position:relative;
+  overflow:hidden;
+  resize:none;
+}
+.wb-sticky::before{
+  content:'';position:absolute;top:0;left:0;right:0;height:28px;
+  background:rgba(0,0,0,0.12);
+}
+.wb-sticky:hover{box-shadow:6px 8px 28px rgba(0,0,0,0.45),0 2px 6px rgba(0,0,0,0.3);}
+.wb-sticky.selected{outline:2px solid #3d5afe;outline-offset:2px;}
+.wb-sticky textarea{
+  position:absolute;inset:28px 0 0;
+  background:transparent;border:none;outline:none;resize:none;
+  font-family:'Caveat',cursive;font-size:15px;line-height:1.45;
+  padding:6px 8px;
+  color:inherit;width:100%;height:calc(100% - 28px);
+  cursor:text;
+}
+.wb-sticky .sticky-actions{
+  position:absolute;top:4px;right:4px;display:none;gap:4px;z-index:5;
+}
+.wb-sticky:hover .sticky-actions,.wb-sticky.selected .sticky-actions{display:flex;}
+.wb-sticky .sticky-action-btn{
+  width:18px;height:18px;border-radius:50%;border:none;
+  background:rgba(0,0,0,0.25);color:rgba(255,255,255,0.8);
+  font-size:9px;cursor:pointer;display:flex;align-items:center;justify-content:center;
+  transition:background 0.15s;
+}
+.wb-sticky .sticky-action-btn:hover{background:rgba(0,0,0,0.5);}
+.wb-resize-handle{
+  position:absolute;bottom:3px;right:3px;width:14px;height:14px;cursor:nwse-resize;
+  opacity:0.5;
+}
+.wb-resize-handle::after{
+  content:'';position:absolute;inset:3px;
+  border-bottom:2px solid rgba(0,0,0,0.5);border-right:2px solid rgba(0,0,0,0.5);
+}
+
+/* Text note */
+.wb-text{
+  min-width:80px;min-height:30px;
+  background:transparent;border:none;
+  font-family:'Caveat',cursive;font-size:20px;
+  cursor:move;user-select:none;
+  padding:4px 8px;
+  white-space:pre-wrap;word-break:break-word;
+}
+.wb-text.selected{outline:2px dashed #3d5afe;outline-offset:2px;border-radius:4px;}
+.wb-text textarea{
+  background:transparent;border:none;outline:none;resize:none;
+  font-family:'Caveat',cursive;font-size:20px;
+  padding:4px 8px;width:100%;height:100%;min-height:30px;cursor:text;
+  color:inherit;
+}
+
+/* Shape */
+.wb-shape{cursor:move;user-select:none;}
+.wb-shape.selected{outline:2px dashed #3d5afe;outline-offset:2px;border-radius:3px;}
+.wb-shape svg{width:100%;height:100%;display:block;overflow:visible;}
+
+/* Whiteboard toolbar */
+#wb-toolbar{
+  position:absolute;left:50%;transform:translateX(-50%);bottom:20px;z-index:50;
+  background:rgba(19,20,29,0.92);backdrop-filter:blur(16px);
+  border:1px solid rgba(58,61,92,0.8);border-radius:20px;
+  padding:8px 12px;display:flex;align-items:center;gap:4px;
+  box-shadow:0 8px 32px rgba(0,0,0,0.5);
+}
+html:not(.dark) #wb-toolbar{background:rgba(255,255,255,0.92);border-color:rgba(203,213,225,0.9);box-shadow:0 8px 32px rgba(0,0,0,0.15);}
+.wb-tool-btn{
+  width:36px;height:36px;border-radius:10px;border:none;
+  background:transparent;
+  display:flex;align-items:center;justify-content:center;
+  cursor:pointer;transition:background 0.15s,color 0.15s;
+  font-size:14px;color:#64748b;position:relative;
+}
+html:not(.dark) .wb-tool-btn{color:#64748b;}
+.wb-tool-btn:hover{background:rgba(98,133,255,0.12);color:#6285ff;}
+.wb-tool-btn.active{background:rgba(61,90,254,0.2);color:#6285ff;}
+.wb-tool-separator{width:1px;height:24px;background:#2c2f48;margin:0 4px;flex-shrink:0;}
+html:not(.dark) .wb-tool-separator{background:#e2e8f0;}
+.wb-color-dot{width:18px;height:18px;border-radius:50%;cursor:pointer;border:2px solid transparent;transition:transform 0.15s,border-color 0.15s;flex-shrink:0;}
+.wb-color-dot:hover{transform:scale(1.2);}
+.wb-color-dot.active{border-color:#fff;transform:scale(1.1);}
+html:not(.dark) .wb-color-dot.active{border-color:#1e293b;}
+.wb-stroke-slider{width:80px;cursor:pointer;accent-color:#3d5afe;}
+
+/* Board list panel */
+#board-list-panel{
+  position:absolute;left:0;top:0;bottom:0;width:220px;z-index:40;
+  background:rgba(13,14,20,0.95);backdrop-filter:blur(16px);
+  border-right:1px solid #21243a;
+  display:flex;flex-direction:column;
+  transition:transform var(--tr);
+}
+html:not(.dark) #board-list-panel{background:rgba(248,250,252,0.97);border-right-color:#e2e8f0;}
+#board-list-panel.hidden-panel{transform:translateX(-100%);}
+.board-list-item{
+  display:flex;align-items:center;gap:10px;padding:9px 12px;
+  border-radius:10px;cursor:pointer;transition:background 0.15s;
+  margin:0 8px;
+}
+.board-list-item:hover{background:rgba(255,255,255,0.05);}
+.board-list-item.active{background:rgba(61,90,254,0.15);}
+html:not(.dark) .board-list-item:hover{background:rgba(0,0,0,0.04);}
+html:not(.dark) .board-list-item.active{background:rgba(61,90,254,0.1);}
+.board-dot{width:10px;height:10px;border-radius:50%;flex-shrink:0;}
+
+/* Presence cursors */
+.presence-cursor{position:absolute;pointer-events:none;z-index:100;transition:left 0.05s,top 0.05s;}
+.presence-cursor-arrow{width:20px;height:20px;}
+.presence-cursor-label{
+  font-size:10px;font-weight:600;white-space:nowrap;
+  padding:2px 6px;border-radius:6px;margin-left:14px;margin-top:-4px;
+  font-family:'Sora',sans-serif;
+}
+
+/* Zoom indicator */
+#wb-zoom-indicator{
+  position:absolute;bottom:76px;right:16px;z-index:50;
+  background:rgba(19,20,29,0.85);backdrop-filter:blur(8px);
+  border:1px solid #21243a;border-radius:10px;padding:4px 10px;
+  font-size:11px;font-weight:600;color:#64748b;
+  display:flex;align-items:center;gap:6px;
+}
+html:not(.dark) #wb-zoom-indicator{background:rgba(255,255,255,0.9);border-color:#e2e8f0;}
+
+/* Board name tag */
+#wb-board-name{
+  position:absolute;top:14px;left:50%;transform:translateX(-50%);z-index:50;
+  font-size:13px;font-weight:600;color:#475569;
+  background:rgba(13,14,20,0.7);backdrop-filter:blur(8px);
+  border:1px solid #21243a;border-radius:20px;padding:4px 16px;
+  cursor:pointer;transition:color 0.15s;
+}
+#wb-board-name:hover{color:#e2e8f0;}
+html:not(.dark) #wb-board-name{background:rgba(248,250,252,0.9);border-color:#e2e8f0;color:#64748b;}
+
+/* Dot grid bg */
+.wb-dot-bg{
+  background-color:var(--wb-bg);
+  background-image:radial-gradient(circle,var(--wb-dot) 1px,transparent 1px);
+  background-size:28px 28px;
+}
+html.dark .wb-dot-bg{--wb-bg:#0d0e14;--wb-dot:rgba(58,61,92,0.6);}
+html:not(.dark) .wb-dot-bg{--wb-bg:#f8fafc;--wb-dot:rgba(148,163,184,0.35);}
+
+/* Modals */
+#modal-backdrop.hidden,#detail-backdrop.hidden{display:none;}
+
+/* Light mode global */
+html:not(.dark) body{background:#f1f4fd;}
+html:not(.dark) #sidebar{background:#fff;border-right:1px solid #e5e9f5;}
+html:not(.dark) #navbar{background:rgba(255,255,255,0.9);border-bottom:1px solid #e5e9f5;}
+html:not(.dark) .kanban-col{background:#eef1fb;}
+html:not(.dark) .task-card{background:#fff;}
+html:not(.dark) #modal-box,html:not(.dark) #detail-box{background:#fff;}
+html:not(.dark) .mini-cal-day{color:#94a3b8;}
+html:not(.dark) .mini-cal-day.other-month{color:#e2e8f0;}
+html:not(.dark) .cal-filter-bar{background:#f8fafc;border-color:#e2e8f0;}
+html:not(.dark) .cal-filter-select{background:#fff;border-color:#e2e8f0;color:#374151;}
+html:not(.dark) .fc .fc-toolbar-title{color:#1e293b!important;}
+html:not(.dark) .fc .fc-button{background:#f8fafc!important;border-color:#e2e8f0!important;color:#64748b!important;}
+html:not(.dark) .fc .fc-col-header-cell{background:#f8fafc!important;border-color:#e2e8f0!important;}
+html:not(.dark) .fc .fc-daygrid-day{background:#fff!important;border-color:#e2e8f0!important;}
+html:not(.dark) .fc .fc-daygrid-day-number{color:#94a3b8!important;}
+html:not(.dark) .fc .fc-day-today{background:rgba(61,90,254,0.04)!important;}
+html:not(.dark) .fc .fc-day-today .fc-daygrid-day-number{color:#3d5afe!important;}
+html:not(.dark) .fc td,.html:not(.dark) .fc th{border-color:#e2e8f0!important;}
+html:not(.dark) .fc .fc-timegrid-axis,html:not(.dark) .fc .fc-timegrid-col{background:#fff!important;}
+html:not(.dark) #wb-zoom-indicator{background:rgba(255,255,255,0.9);border-color:#e2e8f0;color:#64748b;}
+html:not(.dark) #wb-board-name{background:rgba(248,250,252,0.9);border-color:#e2e8f0;color:#94a3b8;}
+html:not(.dark) .wb-text{color:#1e293b;}
+html:not(.dark) .wb-tool-btn{color:#94a3b8;}
+
+/* Rename input */
+.rename-input{background:transparent;border:none;outline:none;font-size:13px;font-weight:600;color:inherit;text-align:center;font-family:'Sora',sans-serif;width:180px;}
+
+/* Tooltip */
+.wb-tooltip{position:absolute;bottom:calc(100% + 8px);left:50%;transform:translateX(-50%);background:#0d0e14;color:#e2e8f0;font-size:10px;font-weight:600;padding:3px 8px;border-radius:6px;white-space:nowrap;pointer-events:none;opacity:0;transition:opacity 0.15s;font-family:'Sora',sans-serif;}
+.wb-tool-btn:hover .wb-tooltip{opacity:1;}
+html:not(.dark) .wb-tooltip{background:#1e293b;}
+</style>
+</head>
+<body class="bg-surface-900 text-slate-200 flex h-screen overflow-hidden">
+
+<!-- ══════════════════ SIDEBAR ══════════════════ -->
+<aside id="sidebar" class="bg-surface-800 flex flex-col h-full border-r border-surface-600 z-20 relative">
+  <div class="flex items-center gap-3 px-4 py-4 border-b border-surface-600 flex-shrink-0">
+    <div class="w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 shadow-lg shadow-brand-500/30">
+      <img src="https://3cworkingspace.com/wp-content/uploads/2025/07/image-118.png" alt="" srcset="">
+    </div>
+    <span class="logo-text text-lg font-bold tracking-tight text-white">Workspace</span>
+  </div>
+  <div class="flex-1 overflow-y-auto overflow-x-hidden">
+    <nav class="px-3 py-3 space-y-0.5">
+      <button data-view="kanban" onclick="switchView('kanban',this)" class="nav-item active w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium">
+        <i class="fa-solid fa-gauge-high w-5 text-center flex-shrink-0"></i>
+        <span class="nav-label">Dashboard</span>
+      </button>
+      <button data-view="boards" onclick="switchView('boards',this)" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-400">
+        <i class="fa-solid fa-chalkboard w-5 text-center flex-shrink-0"></i>
+        <span class="nav-label">Boards</span>
+      </button>
+      <button data-view="kanban" onclick="switchView('kanban',this)" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-400">
+        <i class="fa-solid fa-list-check w-5 text-center flex-shrink-0"></i>
+        <span class="nav-label">Tasks</span>
+      </button>
+      <button data-view="calendar" onclick="switchView('calendar',this)" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-400">
+        <i class="fa-solid fa-calendar-days w-5 text-center flex-shrink-0"></i>
+        <span class="nav-label">Calendar</span>
+      </button>
+      <button data-view="kanban" onclick="switchView('kanban',this)" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-400">
+        <i class="fa-solid fa-chart-line w-5 text-center flex-shrink-0"></i>
+        <span class="nav-label">Analytics</span>
+      </button>
+      <button data-view="kanban" onclick="switchView('kanban',this)" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-400">
+        <i class="fa-solid fa-users w-5 text-center flex-shrink-0"></i>
+        <span class="nav-label">Team</span>
+      </button>
+      <div class="pt-3 pb-1 px-1"><span class="sidebar-section-label text-xs font-semibold tracking-widest uppercase text-slate-600">Workspace</span></div>
+      <button data-view="kanban" onclick="switchView('kanban',this)" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-400">
+        <i class="fa-solid fa-rocket w-5 text-center flex-shrink-0"></i><span class="nav-label">Launch Q3</span>
+      </button>
+      <button data-view="kanban" onclick="switchView('kanban',this)" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-400">
+        <i class="fa-solid fa-bug w-5 text-center flex-shrink-0"></i><span class="nav-label">Bug Tracker</span>
+      </button>
+      <button data-view="kanban" onclick="switchView('kanban',this)" class="nav-item w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium text-slate-400">
+        <i class="fa-solid fa-gear w-5 text-center flex-shrink-0"></i><span class="nav-label">Settings</span>
+      </button>
+    </nav>
+
+    <!-- Mini Calendar -->
+    <div class="mini-cal-wrap px-3 pb-2 mt-1">
+      <div class="pt-2 pb-2 px-1"><span class="sidebar-section-label text-xs font-semibold tracking-widest uppercase text-slate-600">This Month</span></div>
+      <div class="bg-surface-700 rounded-xl p-3 border border-surface-500">
+        <div class="flex items-center justify-between mb-2">
+          <button onclick="miniCalPrev()" class="text-slate-500 hover:text-slate-300 transition-colors p-0.5"><i class="fa-solid fa-chevron-left text-xs"></i></button>
+          <span id="mini-cal-label" class="text-xs font-semibold text-slate-300"></span>
+          <button onclick="miniCalNext()" class="text-slate-500 hover:text-slate-300 transition-colors p-0.5"><i class="fa-solid fa-chevron-right text-xs"></i></button>
+        </div>
+        <div class="mini-cal-grid mb-1">
+          <div class="mini-cal-day" style="color:#3a3d5c;font-weight:600;">Su</div>
+          <div class="mini-cal-day" style="color:#3a3d5c;font-weight:600;">Mo</div>
+          <div class="mini-cal-day" style="color:#3a3d5c;font-weight:600;">Tu</div>
+          <div class="mini-cal-day" style="color:#3a3d5c;font-weight:600;">We</div>
+          <div class="mini-cal-day" style="color:#3a3d5c;font-weight:600;">Th</div>
+          <div class="mini-cal-day" style="color:#3a3d5c;font-weight:600;">Fr</div>
+          <div class="mini-cal-day" style="color:#3a3d5c;font-weight:600;">Sa</div>
+        </div>
+        <div id="mini-cal-days" class="mini-cal-grid"></div>
+      </div>
+    </div>
+
+    <!-- Upcoming -->
+    <div class="upcoming-wrap px-3 pb-3">
+      <div class="py-2 px-1"><span class="sidebar-section-label text-xs font-semibold tracking-widest uppercase text-slate-600">Upcoming</span></div>
+      <div id="upcoming-list" class="space-y-1.5"></div>
+    </div>
+  </div>
+  <div class="sidebar-footer px-4 py-3 border-t border-surface-600 flex-shrink-0">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-full bg-gradient-to-br from-brand-400 to-purple-500 flex items-center justify-center text-xs font-bold flex-shrink-0">JD</div>
+      <div class="nav-label overflow-hidden">
+        <div class="text-sm font-semibold text-white truncate">Developer</div>
+        <div class="text-xs text-slate-500 truncate">Developer@3code.co.id</div>
+      </div>
+    </div>
+  </div>
+</aside>
+
+<!-- ══════════════════ MAIN ══════════════════ -->
+<div class="flex flex-col flex-1 min-w-0 overflow-hidden relative">
+
+  <!-- NAVBAR -->
+  <header id="navbar" class="bg-surface-800/80 backdrop-blur-md border-b border-surface-600 flex items-center justify-between px-5 py-3 z-10 flex-shrink-0">
+    <div class="flex items-center gap-4">
+      <button onclick="toggleSidebar()" class="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-surface-600 transition-all"><i class="fa-solid fa-bars"></i></button>
+      <div>
+        <h1 id="navbar-title" class="text-sm font-semibold text-white">Product Roadmap</h1>
+        <p id="navbar-sub" class="text-xs text-slate-500">Sprint 4 · 0 tasks</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2">
+      <div id="nav-search-wrap" class="hidden sm:flex items-center gap-2 bg-surface-700 rounded-xl px-3 py-2 border border-surface-500">
+        <i class="fa-solid fa-magnifying-glass text-slate-500 text-xs"></i>
+        <input id="search-input" oninput="filterCards()" type="text" placeholder="Search tasks… ⌘K" class="bg-transparent text-sm text-slate-300 placeholder-slate-600 outline-none w-36"/>
+      </div>
+      <!-- Whiteboard actions (hidden by default) -->
+      <div id="wb-nav-actions" class="hidden items-center gap-2">
+        <button onclick="wbUndo()" title="Undo" class="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-surface-600 transition-all"><i class="fa-solid fa-rotate-left text-xs"></i></button>
+        <button onclick="wbRedo()" title="Redo" class="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-surface-600 transition-all"><i class="fa-solid fa-rotate-right text-xs"></i></button>
+        <button onclick="wbClearAll()" title="Clear board" class="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-red-400 hover:bg-surface-600 transition-all"><i class="fa-solid fa-trash-can text-xs"></i></button>
+        <div class="w-px h-5 bg-surface-500"></div>
+        <button onclick="toggleBoardPanel()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-600 text-slate-300 hover:text-white text-xs font-semibold transition-all border border-surface-500">
+          <i class="fa-solid fa-layer-group text-xs"></i><span>Boards</span>
+        </button>
+        <button onclick="exportBoard()" class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-surface-600 text-slate-300 hover:text-white text-xs font-semibold transition-all border border-surface-500">
+          <i class="fa-solid fa-download text-xs"></i><span class="hidden sm:inline">Export</span>
+        </button>
+      </div>
+      <button id="reminder-btn" onclick="toggleReminderPanel()" class="relative w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-surface-600 transition-all">
+        <i class="fa-solid fa-bell"></i>
+        <span id="reminder-count" class="hidden absolute -top-1 -right-1 w-4 h-4 bg-red-500 rounded-full text-xs font-bold text-white items-center justify-center" style="display:none;"></span>
+      </button>
+      <button onclick="toggleDark()" class="w-8 h-8 rounded-lg flex items-center justify-center text-slate-400 hover:text-white hover:bg-surface-600 transition-all"><i id="dark-icon" class="fa-solid fa-moon"></i></button>
+      <button id="new-task-btn" onclick="openModal()" class="flex items-center gap-2 bg-brand-500 hover:bg-brand-400 text-white px-4 py-2 rounded-xl text-sm font-semibold transition-all shadow-lg shadow-brand-500/20">
+        <i class="fa-solid fa-plus"></i><span class="hidden sm:inline">New Task</span>
+      </button>
+      <div class="hidden md:flex -space-x-2 ml-1">
+        <div class="w-7 h-7 rounded-full bg-gradient-to-br from-pink-400 to-red-500 ring-2 ring-surface-800 flex items-center justify-center text-xs font-bold" title="Alice">A</div>
+        <div class="w-7 h-7 rounded-full bg-gradient-to-br from-teal-400 to-cyan-500 ring-2 ring-surface-800 flex items-center justify-center text-xs font-bold" title="Bob">B</div>
+        <div class="w-7 h-7 rounded-full bg-gradient-to-br from-yellow-400 to-orange-500 ring-2 ring-surface-800 flex items-center justify-center text-xs font-bold" title="Carol">C</div>
+      </div>
+    </div>
+  </header>
+
+  <!-- Reminder panel -->
+  <div id="reminder-panel" class="hidden absolute top-14 right-4 z-50 w-80 bg-surface-800 border border-surface-500 rounded-2xl shadow-2xl overflow-hidden">
+    <div class="px-4 py-3 border-b border-surface-600 flex items-center justify-between">
+      <span class="text-sm font-semibold text-white">Reminders</span>
+      <button onclick="toggleReminderPanel()" class="text-slate-500 hover:text-white transition-colors"><i class="fa-solid fa-xmark"></i></button>
+    </div>
+    <div id="reminder-list" class="max-h-72 overflow-y-auto p-3 space-y-2"></div>
+  </div>
+
+  <!-- ════ KANBAN VIEW ════ -->
+  <div id="view-kanban" class="view-pane flex-1 overflow-x-auto overflow-y-hidden p-5">
+    <div class="flex gap-4 h-full">
+      <div class="kanban-col col-todo flex flex-col bg-surface-800 rounded-2xl w-72 flex-shrink-0 max-h-full">
+        <div class="flex items-center justify-between px-4 py-3 border-b border-surface-600">
+          <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-brand-400 pulse-dot"></span><span class="text-sm font-semibold text-white">To Do</span><span class="text-xs bg-surface-600 text-slate-400 rounded-full px-2 py-0.5 count-badge">0</span></div>
+          <button onclick="openModal('todo')" class="text-slate-500 hover:text-brand-400 transition-colors"><i class="fa-solid fa-plus text-sm"></i></button>
+        </div>
+        <div data-col="todo" class="column-body flex-1 overflow-y-auto p-3 space-y-3" ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event,'todo')"></div>
+      </div>
+      <div class="kanban-col col-progress flex flex-col bg-surface-800 rounded-2xl w-72 flex-shrink-0 max-h-full">
+        <div class="flex items-center justify-between px-4 py-3 border-b border-surface-600">
+          <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-amber-400 pulse-dot"></span><span class="text-sm font-semibold text-white">In Progress</span><span class="text-xs bg-surface-600 text-slate-400 rounded-full px-2 py-0.5 count-badge">0</span></div>
+          <button onclick="openModal('progress')" class="text-slate-500 hover:text-amber-400 transition-colors"><i class="fa-solid fa-plus text-sm"></i></button>
+        </div>
+        <div data-col="progress" class="column-body flex-1 overflow-y-auto p-3 space-y-3" ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event,'progress')"></div>
+      </div>
+      <div class="kanban-col col-review flex flex-col bg-surface-800 rounded-2xl w-72 flex-shrink-0 max-h-full">
+        <div class="flex items-center justify-between px-4 py-3 border-b border-surface-600">
+          <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-purple-400 pulse-dot"></span><span class="text-sm font-semibold text-white">Review</span><span class="text-xs bg-surface-600 text-slate-400 rounded-full px-2 py-0.5 count-badge">0</span></div>
+          <button onclick="openModal('review')" class="text-slate-500 hover:text-purple-400 transition-colors"><i class="fa-solid fa-plus text-sm"></i></button>
+        </div>
+        <div data-col="review" class="column-body flex-1 overflow-y-auto p-3 space-y-3" ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event,'review')"></div>
+      </div>
+      <div class="kanban-col col-done flex flex-col bg-surface-800 rounded-2xl w-72 flex-shrink-0 max-h-full">
+        <div class="flex items-center justify-between px-4 py-3 border-b border-surface-600">
+          <div class="flex items-center gap-2"><span class="w-2 h-2 rounded-full bg-emerald-400 pulse-dot"></span><span class="text-sm font-semibold text-white">Done</span><span class="text-xs bg-surface-600 text-slate-400 rounded-full px-2 py-0.5 count-badge">0</span></div>
+          <button onclick="openModal('done')" class="text-slate-500 hover:text-emerald-400 transition-colors"><i class="fa-solid fa-plus text-sm"></i></button>
+        </div>
+        <div data-col="done" class="column-body flex-1 overflow-y-auto p-3 space-y-3" ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event,'done')"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ════ CALENDAR VIEW ════ -->
+  <div id="view-calendar" class="view-pane view-hidden flex-1 overflow-hidden flex flex-col p-5 gap-4">
+    <div class="cal-filter-bar flex flex-wrap items-center gap-3 flex-shrink-0">
+      <div class="flex items-center gap-2"><i class="fa-solid fa-filter text-slate-500 text-xs"></i><span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Filter</span></div>
+      <select id="filter-status" onchange="refreshCalendar()" class="cal-filter-select"><option value="">All Status</option><option value="todo">To Do</option><option value="progress">In Progress</option><option value="review">Review</option><option value="done">Done</option></select>
+      <select id="filter-priority" onchange="refreshCalendar()" class="cal-filter-select"><option value="">All Priority</option><option value="high">High</option><option value="medium">Medium</option><option value="low">Low</option></select>
+      <select id="filter-tag" onchange="refreshCalendar()" class="cal-filter-select"><option value="">All Projects</option></select>
+      <select id="filter-assignee" onchange="refreshCalendar()" class="cal-filter-select"><option value="">All Assignees</option><option value="Alice">Alice</option><option value="Bob">Bob</option><option value="Carol">Carol</option><option value="Jane">Jane</option></select>
+      <button onclick="clearFilters()" class="text-xs text-slate-500 hover:text-brand-400 transition-colors ml-auto flex items-center gap-1"><i class="fa-solid fa-rotate-left"></i> Reset</button>
+    </div>
+    <div class="flex-1 overflow-hidden rounded-2xl border border-surface-600 bg-surface-800 p-1" style="min-height:0;">
+      <div id="fullcalendar" class="h-full"></div>
+    </div>
+  </div>
+
+  <!-- ════ BOARDS / WHITEBOARD VIEW ════ -->
+  <div id="view-boards" class="view-pane view-hidden flex-1 overflow-hidden relative">
+
+    <!-- Board list side panel -->
+    <div id="board-list-panel" class="hidden-panel">
+      <div class="px-4 py-4 border-b border-surface-600 flex-shrink-0 flex items-center justify-between">
+        <span class="text-sm font-bold text-white">My Boards</span>
+        <button onclick="toggleBoardPanel()" class="text-slate-500 hover:text-white transition-colors"><i class="fa-solid fa-xmark text-sm"></i></button>
+      </div>
+      <div id="board-list" class="flex-1 overflow-y-auto py-2 space-y-0.5"></div>
+      <div class="px-3 py-3 border-t border-surface-600 flex-shrink-0">
+        <button onclick="createNewBoard()" class="w-full flex items-center gap-2 px-3 py-2 rounded-xl border border-dashed border-surface-400 text-slate-500 hover:border-brand-500 hover:text-brand-400 text-xs font-semibold transition-all">
+          <i class="fa-solid fa-plus"></i> New Board
+        </button>
+      </div>
+    </div>
+
+    <!-- Canvas container -->
+    <div id="wb-canvas-container" class="wb-dot-bg tool-select" ondblclick="wbDoubleClick(event)">
+
+      <!-- SVG for shapes layer (drawn shapes) -->
+      <svg id="wb-shapes-svg" style="position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;z-index:1;overflow:visible;"></svg>
+
+      <!-- Drawing canvas -->
+      <canvas id="wb-draw-canvas"></canvas>
+
+      <!-- Elements (sticky notes, text, DOM shapes) -->
+      <div id="wb-elements"></div>
+
+      <!-- Presence cursors -->
+      <div id="wb-cursors"></div>
+
+      <!-- Board name / rename -->
+      <div id="wb-board-name" ondblclick="startRenameBoard(event)">
+        <span id="wb-board-name-text">Meeting Room</span>
+      </div>
+
+      <!-- Zoom indicator -->
+      <div id="wb-zoom-indicator">
+        <button onclick="wbZoom(-0.1)" class="hover:text-white transition-colors"><i class="fa-solid fa-minus" style="font-size:9px;"></i></button>
+        <span id="wb-zoom-text">100%</span>
+        <button onclick="wbZoom(0.1)" class="hover:text-white transition-colors"><i class="fa-solid fa-plus" style="font-size:9px;"></i></button>
+        <button onclick="wbResetView()" class="hover:text-white transition-colors ml-1" title="Reset view"><i class="fa-solid fa-expand" style="font-size:9px;"></i></button>
+      </div>
+
+      <!-- Floating Toolbar -->
+      <div id="wb-toolbar">
+        <!-- Select -->
+        <button class="wb-tool-btn active" id="tool-select" onclick="setTool('select')" title="Select"><i class="fa-solid fa-arrow-pointer"></i><span class="wb-tooltip">Select (V)</span></button>
+        <div class="wb-tool-separator"></div>
+        <!-- Sticky note -->
+        <button class="wb-tool-btn" id="tool-sticky" onclick="setTool('sticky')" title="Sticky note"><i class="fa-solid fa-note-sticky"></i><span class="wb-tooltip">Sticky Note (S)</span></button>
+        <!-- Text -->
+        <button class="wb-tool-btn" id="tool-text" onclick="setTool('text')" title="Text"><i class="fa-solid fa-t"></i><span class="wb-tooltip">Text (T)</span></button>
+        <div class="wb-tool-separator"></div>
+        <!-- Pen -->
+        <button class="wb-tool-btn" id="tool-pen" onclick="setTool('pen')" title="Pen"><i class="fa-solid fa-pen"></i><span class="wb-tooltip">Pen (P)</span></button>
+        <!-- Highlighter -->
+        <button class="wb-tool-btn" id="tool-highlighter" onclick="setTool('highlighter')" title="Highlighter"><i class="fa-solid fa-highlighter"></i><span class="wb-tooltip">Highlighter (H)</span></button>
+        <!-- Eraser -->
+        <button class="wb-tool-btn" id="tool-eraser" onclick="setTool('eraser')" title="Eraser"><i class="fa-solid fa-eraser"></i><span class="wb-tooltip">Eraser (E)</span></button>
+        <div class="wb-tool-separator"></div>
+        <!-- Shapes -->
+        <button class="wb-tool-btn" id="tool-rect" onclick="setTool('rect')" title="Rectangle"><i class="fa-regular fa-square"></i><span class="wb-tooltip">Rectangle (R)</span></button>
+        <button class="wb-tool-btn" id="tool-circle" onclick="setTool('circle')" title="Circle"><i class="fa-regular fa-circle"></i><span class="wb-tooltip">Circle (C)</span></button>
+        <button class="wb-tool-btn" id="tool-arrow" onclick="setTool('arrow')" title="Arrow"><i class="fa-solid fa-arrow-right-long"></i><span class="wb-tooltip">Arrow (A)</span></button>
+        <div class="wb-tool-separator"></div>
+        <!-- Pan -->
+        <button class="wb-tool-btn" id="tool-pan" onclick="setTool('pan')" title="Pan"><i class="fa-solid fa-hand"></i><span class="wb-tooltip">Pan (Space)</span></button>
+        <div class="wb-tool-separator"></div>
+        <!-- Colors -->
+        <div class="flex items-center gap-2 px-1" id="wb-colors">
+          <div class="wb-color-dot active" style="background:#f59e0b;" data-color="#f59e0b" onclick="setColor(this)" title="Yellow"></div>
+          <div class="wb-color-dot" style="background:#ef4444;" data-color="#ef4444" onclick="setColor(this)" title="Red"></div>
+          <div class="wb-color-dot" style="background:#22c55e;" data-color="#22c55e" onclick="setColor(this)" title="Green"></div>
+          <div class="wb-color-dot" style="background:#3b82f6;" data-color="#3b82f6" onclick="setColor(this)" title="Blue"></div>
+          <div class="wb-color-dot" style="background:#a855f7;" data-color="#a855f7" onclick="setColor(this)" title="Purple"></div>
+          <div class="wb-color-dot" style="background:#f1f5f9;" data-color="#f1f5f9" onclick="setColor(this)" title="White"></div>
+          <div class="wb-color-dot" style="background:#1e293b;border:1px solid #475569;" data-color="#1e293b" onclick="setColor(this)" title="Dark"></div>
+        </div>
+        <div class="wb-tool-separator"></div>
+        <!-- Stroke size -->
+        <input id="wb-stroke-size" type="range" min="1" max="20" value="3" class="wb-stroke-slider" title="Stroke size" oninput="setStrokeSize(this.value)"/>
+      </div>
+
+      <!-- Presence indicator simulation -->
+      <div id="wb-cursors"></div>
+    </div>
+  </div>
+
+</div><!-- end main -->
+
+<!-- Ghost drag -->
+<div id="drag-ghost" style="display:none;"></div>
+
+<!-- ══════════════════ TASK MODAL ══════════════════ -->
+<div id="modal-backdrop" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onclick="closeModalOnBackdrop(event)">
+  <div id="modal-box" class="bg-surface-800 rounded-2xl w-full max-w-md shadow-2xl border border-surface-500 p-6">
+    <div class="flex items-center justify-between mb-5">
+      <h2 id="modal-title" class="text-lg font-bold text-white">New Task</h2>
+      <button onclick="closeModal()" class="text-slate-500 hover:text-white transition-colors"><i class="fa-solid fa-xmark text-lg"></i></button>
+    </div>
+    <div class="space-y-4">
+      <div><label class="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">Title</label><input id="task-title" type="text" placeholder="What needs to be done?" maxlength="80" class="w-full bg-surface-700 border border-surface-500 rounded-xl px-4 py-3 text-sm text-white placeholder-slate-600 outline-none focus:border-brand-500 transition-colors"/></div>
+      <div><label class="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">Description</label><textarea id="task-desc" rows="2" placeholder="Add details…" class="w-full bg-surface-700 border border-surface-500 rounded-xl px-4 py-3 text-sm text-white placeholder-slate-600 outline-none focus:border-brand-500 transition-colors resize-none"></textarea></div>
+      <div class="grid grid-cols-2 gap-3">
+        <div><label class="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">Priority</label>
+          <select id="task-priority" class="w-full bg-surface-700 border border-surface-500 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-brand-500 transition-colors">
+            <option value="high">🔴 High</option><option value="medium" selected>🟡 Medium</option><option value="low">🟢 Low</option>
+          </select></div>
+        <div><label class="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">Status</label>
+          <select id="task-col" class="w-full bg-surface-700 border border-surface-500 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-brand-500 transition-colors">
+            <option value="todo">To Do</option><option value="progress">In Progress</option><option value="review">Review</option><option value="done">Done</option>
+          </select></div>
+        <div><label class="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">Project/Tag</label><input id="task-tag" type="text" placeholder="e.g. Frontend" maxlength="20" class="w-full bg-surface-700 border border-surface-500 rounded-xl px-3 py-2.5 text-sm text-white placeholder-slate-600 outline-none focus:border-brand-500 transition-colors"/></div>
+        <div><label class="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">Assignee</label>
+          <select id="task-assignee" class="w-full bg-surface-700 border border-surface-500 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-brand-500 transition-colors">
+            <option value="">Unassigned</option><option value="Alice">Alice</option><option value="Bob">Bob</option><option value="Carol">Carol</option><option value="Jane">Jane</option>
+          </select></div>
+      </div>
+      <div><label class="block text-xs font-semibold text-slate-500 mb-1.5 uppercase tracking-wider">Deadline</label><input id="task-deadline" type="date" class="w-full bg-surface-700 border border-surface-500 rounded-xl px-4 py-3 text-sm text-white outline-none focus:border-brand-500 transition-colors"/></div>
+    </div>
+    <div class="flex gap-3 mt-6">
+      <button onclick="closeModal()" class="flex-1 py-2.5 rounded-xl border border-surface-500 text-sm font-semibold text-slate-400 hover:text-white hover:border-slate-400 transition-all">Cancel</button>
+      <button onclick="saveTask()" class="flex-1 py-2.5 rounded-xl bg-brand-500 hover:bg-brand-400 text-white text-sm font-semibold transition-all shadow-lg shadow-brand-500/20"><span id="modal-btn-text">Create Task</span></button>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════ TASK DETAIL MODAL ══════════════════ -->
+<div id="detail-backdrop" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4" onclick="closeDetailOnBackdrop(event)">
+  <div id="detail-box" class="bg-surface-800 rounded-2xl w-full max-w-md shadow-2xl border border-surface-500 p-6">
+    <div class="flex items-center justify-between mb-4">
+      <div class="flex items-center gap-2">
+        <span id="detail-priority-badge" class="text-xs font-semibold px-2 py-0.5 rounded-full"></span>
+        <span id="detail-col-badge" class="text-xs font-medium px-2 py-0.5 rounded-full bg-surface-600 text-slate-400"></span>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="detail-edit-btn" class="text-slate-400 hover:text-brand-400 transition-colors text-sm"><i class="fa-solid fa-pen"></i></button>
+        <button onclick="closeDetail()" class="text-slate-500 hover:text-white transition-colors"><i class="fa-solid fa-xmark text-lg"></i></button>
+      </div>
+    </div>
+    <h2 id="detail-title" class="text-lg font-bold text-white mb-2"></h2>
+    <p id="detail-desc" class="text-sm text-slate-400 mb-4 leading-relaxed"></p>
+    <div class="space-y-2 text-sm">
+      <div class="flex items-center gap-2 text-slate-400"><i class="fa-solid fa-calendar-day w-4 text-center text-slate-600"></i><span id="detail-deadline"></span></div>
+      <div class="flex items-center gap-2 text-slate-400"><i class="fa-solid fa-tag w-4 text-center text-slate-600"></i><span id="detail-tag"></span></div>
+      <div class="flex items-center gap-2 text-slate-400"><i class="fa-solid fa-user w-4 text-center text-slate-600"></i><span id="detail-assignee"></span></div>
+    </div>
+    <div id="detail-overdue-banner" class="hidden mt-4 flex items-center gap-2 bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2">
+      <i class="fa-solid fa-triangle-exclamation text-red-400 text-sm"></i>
+      <span class="text-xs font-semibold text-red-400">This task is overdue!</span>
+    </div>
+    <button id="detail-delete-btn" class="mt-5 w-full py-2 rounded-xl border border-red-500/20 text-sm font-semibold text-red-400 hover:bg-red-500/10 transition-all"><i class="fa-solid fa-trash mr-2"></i>Delete Task</button>
+  </div>
+</div>
+
+<script>
+// ╔══════════════════════════════════════════════╗
+// ║  SHARED STATE & UTILS                        ║
+// ╚══════════════════════════════════════════════╝
+const TASKS_KEY = 'flowboard_tasks_v4';
+const BOARDS_KEY = 'flowboard_boards_v2';
+let tasks = [], dragId = null, editId = null;
+let currentView = 'kanban';
+let fullCalInstance = null;
+let miniCalDate = new Date();
+let touchDragEl = null, touchCloneEl = null;
+let reminderOpen = false;
+
+function todayStr(){ return new Date().toISOString().slice(0,10); }
+function addDays(d,n){ const r=new Date(d); r.setDate(r.getDate()+n); return r; }
+function fmtIso(d){ return d.toISOString().slice(0,10); }
+function fmtDate(d){ if(!d) return null; return new Date(d+'T00:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}); }
+function isOverdue(d){ if(!d) return false; return new Date(d+'T23:59:59') < new Date(); }
+function escHtml(s=''){ return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function uid(){ return Math.random().toString(36).slice(2,9); }
+function timeAgo(ts){ const d=Date.now()-ts; if(d<60000)return'just now'; if(d<3600000)return`${Math.floor(d/60000)}m ago`; if(d<86400000)return`${Math.floor(d/3600000)}h ago`; return`${Math.floor(d/86400000)}d ago`; }
+function tagColors(t){ const m={Design:'#a78bfa',Backend:'#38bdf8',Frontend:'#fb923c',Testing:'#34d399',Docs:'#fbbf24',API:'#f472b6'}; return m[t]||'#94a3b8'; }
+
+const SAMPLE_TASKS = [
+  {id:'1',title:'Design system tokens',desc:'Set up color, spacing, typography tokens.',priority:'high',col:'todo',tag:'Design',assignee:'Alice',deadline:fmtIso(addDays(new Date(),3)),created:Date.now()-86400000*3},
+  {id:'2',title:'Auth API integration',desc:'JWT refresh tokens and secure cookies.',priority:'high',col:'progress',tag:'Backend',assignee:'Bob',deadline:fmtIso(addDays(new Date(),-1)),created:Date.now()-86400000*2},
+  {id:'3',title:'Dashboard wireframes',desc:'Low-fi wireframes for analytics dashboard.',priority:'medium',col:'progress',tag:'Design',assignee:'Alice',deadline:fmtIso(addDays(new Date(),7)),created:Date.now()-86400000},
+  {id:'4',title:'Unit tests for auth',desc:'Cover login, register, and refresh with Jest.',priority:'medium',col:'review',tag:'Testing',assignee:'Carol',deadline:fmtIso(addDays(new Date(),2)),created:Date.now()},
+  {id:'5',title:'Update README docs',desc:'Document new API endpoints.',priority:'low',col:'done',tag:'Docs',assignee:'Jane',deadline:fmtIso(addDays(new Date(),-5)),created:Date.now()-86400000*4},
+  {id:'6',title:'Mobile responsiveness',desc:'All breakpoints on iOS and Android.',priority:'medium',col:'todo',tag:'Frontend',assignee:'Bob',deadline:fmtIso(addDays(new Date(),5)),created:Date.now()},
+  {id:'7',title:'Performance audit',desc:'Lighthouse audit and fix CLS/LCP.',priority:'high',col:'review',tag:'Frontend',assignee:'Carol',deadline:fmtIso(addDays(new Date(),-2)),created:Date.now()-3600000},
+];
+
+function loadTasks(){ const s=localStorage.getItem(TASKS_KEY); tasks=s?JSON.parse(s):[...SAMPLE_TASKS]; }
+function saveTasks(){ localStorage.setItem(TASKS_KEY,JSON.stringify(tasks)); }
+
+// ╔══════════════════════════════════════════════╗
+// ║  VIEW SWITCHING                              ║
+// ╚══════════════════════════════════════════════╝
+function switchView(view, navEl){
+  currentView = view;
+  document.querySelectorAll('.nav-item').forEach(i=>i.classList.remove('active'));
+  if(navEl) navEl.classList.add('active');
+
+  ['kanban','calendar','boards'].forEach(v=>{
+    const el = document.getElementById(`view-${v}`);
+    if(v===view){ el.classList.remove('view-hidden'); } else { el.classList.add('view-hidden'); }
+  });
+
+  const title = document.getElementById('navbar-title');
+  const sub = document.getElementById('navbar-sub');
+  const searchWrap = document.getElementById('nav-search-wrap');
+  const wbActions = document.getElementById('wb-nav-actions');
+  const newTaskBtn = document.getElementById('new-task-btn');
+
+  searchWrap.classList.remove('hidden');
+  wbActions.classList.remove('flex'); wbActions.classList.add('hidden');
+  newTaskBtn.classList.remove('hidden');
+
+  if(view==='kanban'){
+    title.textContent='Product Roadmap'; sub.textContent=`Sprint 4 · ${tasks.length} tasks`;
+    render(document.getElementById('search-input').value);
+  } else if(view==='calendar'){
+    title.textContent='Calendar'; sub.textContent='Task deadlines & schedule';
+    setTimeout(()=>{ initCalendar(); refreshCalendar(); },50);
+  } else if(view==='boards'){
+    title.textContent=wbState.boards[wbState.activeBoardId]?.name||'Whiteboard';
+    sub.textContent='Brainstorm · Sketch · Collaborate';
+    searchWrap.classList.add('hidden');
+    wbActions.classList.remove('hidden'); wbActions.classList.add('flex');
+    newTaskBtn.classList.add('hidden');
+    setTimeout(()=>initWhiteboard(),50);
+  }
+}
+
+// ╔══════════════════════════════════════════════╗
+// ║  KANBAN                                      ║
+// ╚══════════════════════════════════════════════╝
+function render(filterText=''){
+  const cols=['todo','progress','review','done'];
+  const q=filterText.toLowerCase();
+  cols.forEach(col=>{
+    const container=document.querySelector(`[data-col="${col}"]`);
+    const ct=tasks.filter(t=>t.col===col&&(!q||t.title.toLowerCase().includes(q)||(t.desc||'').toLowerCase().includes(q)));
+    container.innerHTML='';
+    ct.forEach(t=>container.appendChild(buildCard(t)));
+    container.closest('.kanban-col').querySelector('.count-badge').textContent=tasks.filter(t2=>t2.col===col).length;
+  });
+  document.getElementById('navbar-sub').textContent=`Sprint 4 · ${tasks.length} task${tasks.length!==1?'s':''}`;
+  updateSidebarWidgets(); updateReminderBadge();
+}
+
+function buildCard(task){
+  const card=document.createElement('div');
+  card.className='task-card bg-surface-700 rounded-xl p-4 shadow-md border border-surface-500 hover:border-surface-400 hover:shadow-lg hover:shadow-black/20 group';
+  card.setAttribute('draggable','true');
+  card.dataset.id=task.id;
+  const pClass=`priority-${task.priority}`;
+  const pLabel=task.priority.charAt(0).toUpperCase()+task.priority.slice(1);
+  const tc=tagColors(task.tag);
+  const overdue=isOverdue(task.deadline);
+  card.innerHTML=`
+    <div class="flex items-start justify-between gap-2 mb-2">
+      <span class="text-xs font-semibold px-2 py-0.5 rounded-full ${pClass}">${pLabel}</span>
+      <div class="flex gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
+        <button onclick="editTask('${task.id}',event)" class="w-6 h-6 rounded-lg flex items-center justify-center text-slate-500 hover:text-brand-400 hover:bg-surface-600 transition-all"><i class="fa-solid fa-pen text-xs"></i></button>
+        <button onclick="deleteTask('${task.id}',event)" class="w-6 h-6 rounded-lg flex items-center justify-center text-slate-500 hover:text-red-400 hover:bg-surface-600 transition-all"><i class="fa-solid fa-trash text-xs"></i></button>
+      </div>
+    </div>
+    <h3 class="text-sm font-semibold text-white mb-1 leading-snug">${escHtml(task.title)}</h3>
+    ${task.desc?`<p class="text-xs text-slate-500 mb-2 leading-relaxed line-clamp-2">${escHtml(task.desc)}</p>`:''}
+    ${task.deadline?`<div class="mb-2 text-xs ${overdue?'text-red-400 font-semibold':'text-slate-500'}"><i class="fa-solid fa-calendar-day mr-1 ${overdue?'text-red-400':'text-slate-600'}"></i>${fmtDate(task.deadline)}${overdue?' ⚠':''}</div>`:''}
+    <div class="flex items-center justify-between">
+      ${task.tag?`<span class="text-xs px-2 py-0.5 rounded-full font-medium" style="background:${tc}22;color:${tc}">${escHtml(task.tag)}</span>`:'<span></span>'}
+      ${task.assignee?`<span class="text-xs text-slate-500">${escHtml(task.assignee)}</span>`:`<span class="text-xs text-slate-600">${timeAgo(task.created)}</span>`}
+    </div>`;
+  card.addEventListener('dragstart',onDragStart);
+  card.addEventListener('dragend',onDragEnd);
+  card.addEventListener('touchstart',onTouchStart,{passive:true});
+  return card;
+}
+
+// Kanban drag
+function onDragStart(e){ dragId=e.currentTarget.dataset.id; e.currentTarget.classList.add('dragging'); const clone=e.currentTarget.cloneNode(true); clone.style.width=e.currentTarget.offsetWidth+'px'; const g=document.getElementById('drag-ghost'); g.innerHTML=''; g.appendChild(clone); g.style.display='block'; g.style.left=e.clientX-60+'px'; g.style.top=e.clientY-30+'px'; e.dataTransfer.effectAllowed='move'; e.dataTransfer.setDragImage(document.createElement('div'),0,0); }
+function onDragEnd(e){ e.currentTarget.classList.remove('dragging'); document.getElementById('drag-ghost').style.display='none'; document.querySelectorAll('.column-body').forEach(c=>c.classList.remove('drag-over')); }
+document.addEventListener('dragover',e=>{ const g=document.getElementById('drag-ghost'); if(g.style.display!=='none'){g.style.left=(e.clientX-60)+'px';g.style.top=(e.clientY-30)+'px';} });
+function onDragOver(e){ e.preventDefault(); e.currentTarget.classList.add('drag-over'); }
+function onDragLeave(e){ if(!e.currentTarget.contains(e.relatedTarget)) e.currentTarget.classList.remove('drag-over'); }
+function onDrop(e,col){ e.preventDefault(); e.currentTarget.classList.remove('drag-over'); if(!dragId)return; const t=tasks.find(t=>t.id===dragId); if(t){t.col=col;saveTasks();render(document.getElementById('search-input').value);} dragId=null; }
+function onTouchStart(e){ const card=e.currentTarget; dragId=card.dataset.id; touchDragEl=card; const touch=e.touches[0]; const rect=card.getBoundingClientRect(); touchCloneEl=card.cloneNode(true); touchCloneEl.style.cssText=`position:fixed;pointer-events:none;z-index:9999;width:${rect.width}px;opacity:0.9;transform:rotate(3deg) scale(1.04);transition:none;left:${touch.clientX-rect.width/2}px;top:${touch.clientY-30}px;`; document.body.appendChild(touchCloneEl); card.style.opacity='0.3'; document.addEventListener('touchmove',onTouchMove,{passive:false}); document.addEventListener('touchend',onTouchEnd); }
+function onTouchMove(e){ e.preventDefault(); const touch=e.touches[0]; if(touchCloneEl){touchCloneEl.style.left=touch.clientX-parseInt(touchCloneEl.style.width)/2+'px'; touchCloneEl.style.top=touch.clientY-30+'px';} document.querySelectorAll('.column-body').forEach(c=>c.classList.remove('drag-over')); const el=document.elementFromPoint(touch.clientX,touch.clientY); const col=el&&el.closest('[data-col]'); if(col)col.classList.add('drag-over'); }
+function onTouchEnd(e){ const touch=e.changedTouches[0]; document.querySelectorAll('.column-body').forEach(c=>c.classList.remove('drag-over')); if(touchCloneEl){touchCloneEl.remove();touchCloneEl=null;} if(touchDragEl){touchDragEl.style.opacity='';touchDragEl=null;} const el=document.elementFromPoint(touch.clientX,touch.clientY); const colEl=el&&el.closest('[data-col]'); if(colEl&&dragId){const t=tasks.find(t=>t.id===dragId);if(t){t.col=colEl.dataset.col;saveTasks();render(document.getElementById('search-input').value);}} dragId=null; document.removeEventListener('touchmove',onTouchMove); document.removeEventListener('touchend',onTouchEnd); }
+
+// ╔══════════════════════════════════════════════╗
+// ║  TASK MODALS                                 ║
+// ╚══════════════════════════════════════════════╝
+function openModal(defaultCol='todo',defaultDate=''){
+  editId=null; document.getElementById('modal-title').textContent='New Task'; document.getElementById('modal-btn-text').textContent='Create Task';
+  document.getElementById('task-title').value=''; document.getElementById('task-desc').value=''; document.getElementById('task-priority').value='medium';
+  document.getElementById('task-col').value=defaultCol; document.getElementById('task-tag').value=''; document.getElementById('task-assignee').value=''; document.getElementById('task-deadline').value=defaultDate||todayStr();
+  document.getElementById('modal-backdrop').classList.remove('hidden');
+  setTimeout(()=>document.getElementById('task-title').focus(),50);
+}
+function editTask(id,e){ if(e&&e.stopPropagation)e.stopPropagation(); const t=tasks.find(t=>t.id===id); if(!t)return; editId=id; document.getElementById('modal-title').textContent='Edit Task'; document.getElementById('modal-btn-text').textContent='Save Changes'; document.getElementById('task-title').value=t.title; document.getElementById('task-desc').value=t.desc||''; document.getElementById('task-priority').value=t.priority; document.getElementById('task-col').value=t.col; document.getElementById('task-tag').value=t.tag||''; document.getElementById('task-assignee').value=t.assignee||''; document.getElementById('task-deadline').value=t.deadline||''; document.getElementById('modal-backdrop').classList.remove('hidden'); setTimeout(()=>document.getElementById('task-title').focus(),50); }
+function closeModal(){ document.getElementById('modal-backdrop').classList.add('hidden'); editId=null; }
+function closeModalOnBackdrop(e){ if(e.target===document.getElementById('modal-backdrop'))closeModal(); }
+function saveTask(){ const title=document.getElementById('task-title').value.trim(); if(!title){document.getElementById('task-title').focus();return;} if(editId){const t=tasks.find(t=>t.id===editId);if(t){t.title=title;t.desc=document.getElementById('task-desc').value.trim();t.priority=document.getElementById('task-priority').value;t.col=document.getElementById('task-col').value;t.tag=document.getElementById('task-tag').value.trim();t.assignee=document.getElementById('task-assignee').value;t.deadline=document.getElementById('task-deadline').value||null;}}else{tasks.push({id:uid(),title,desc:document.getElementById('task-desc').value.trim(),priority:document.getElementById('task-priority').value,col:document.getElementById('task-col').value,tag:document.getElementById('task-tag').value.trim(),assignee:document.getElementById('task-assignee').value,deadline:document.getElementById('task-deadline').value||null,created:Date.now()});} saveTasks(); populateTagFilter(); render(document.getElementById('search-input').value); if(currentView==='calendar')refreshCalendar(); closeModal(); }
+function deleteTask(id,e){ if(e&&e.stopPropagation)e.stopPropagation(); tasks=tasks.filter(t=>t.id!==id); saveTasks(); render(document.getElementById('search-input').value); if(currentView==='calendar')refreshCalendar(); }
+function openDetail(task){ const pColors={high:'text-red-400 bg-red-400/15',medium:'text-amber-400 bg-amber-400/15',low:'text-emerald-400 bg-emerald-400/15'}; const colNames={todo:'To Do',progress:'In Progress',review:'Review',done:'Done'}; document.getElementById('detail-priority-badge').className=`text-xs font-semibold px-2 py-0.5 rounded-full ${pColors[task.priority]||''}`; document.getElementById('detail-priority-badge').textContent=task.priority.charAt(0).toUpperCase()+task.priority.slice(1); document.getElementById('detail-col-badge').textContent=colNames[task.col]||task.col; document.getElementById('detail-title').textContent=task.title; document.getElementById('detail-desc').textContent=task.desc||'No description.'; document.getElementById('detail-deadline').textContent=task.deadline?fmtDate(task.deadline):'No deadline'; document.getElementById('detail-tag').textContent=task.tag||'Untagged'; document.getElementById('detail-assignee').textContent=task.assignee||'Unassigned'; const overdue=isOverdue(task.deadline)&&task.col!=='done'; document.getElementById('detail-overdue-banner').classList.toggle('hidden',!overdue); document.getElementById('detail-edit-btn').onclick=()=>{closeDetail();editTask(task.id,{stopPropagation:()=>{}});}; document.getElementById('detail-delete-btn').onclick=()=>{deleteTask(task.id,{stopPropagation:()=>{}});closeDetail();}; document.getElementById('detail-backdrop').classList.remove('hidden'); }
+function closeDetail(){ document.getElementById('detail-backdrop').classList.add('hidden'); }
+function closeDetailOnBackdrop(e){ if(e.target===document.getElementById('detail-backdrop'))closeDetail(); }
+function filterCards(){ render(document.getElementById('search-input').value); }
+
+// ╔══════════════════════════════════════════════╗
+// ║  CALENDAR                                    ║
+// ╚══════════════════════════════════════════════╝
+function tasksToEvents(fs,fp,ft,fa){
+  return tasks.filter(t=>t.deadline&&(!fs||t.col===fs)&&(!fp||t.priority===fp)&&(!ft||t.tag===ft)&&(!fa||t.assignee===fa)).map(t=>{
+    const overdue=isOverdue(t.deadline); const colors={high:'#ef4444',medium:'#f59e0b',low:'#22c55e'}; const bg=colors[t.priority]||'#64748b';
+    return {id:t.id,title:t.title,start:t.deadline,allDay:true,backgroundColor:bg+'33',borderColor:overdue?'#ef4444':bg,textColor:overdue?'#fca5a5':t.priority==='high'?'#fca5a5':t.priority==='medium'?'#fcd34d':'#86efac',classNames:overdue?['overdue-event']:[],extendedProps:{taskId:t.id,priority:t.priority,overdue}};
+  });
+}
+function initCalendar(){
+  if(fullCalInstance)return;
+  fullCalInstance=new FullCalendar.Calendar(document.getElementById('fullcalendar'),{
+    initialView:'dayGridMonth',headerToolbar:{left:'prev,next today',center:'title',right:'dayGridMonth,timeGridWeek,timeGridDay,listWeek'},
+    height:'100%',editable:true,eventDurationEditable:false,events:[],
+    eventClick(info){ const t=tasks.find(t=>t.id===info.event.extendedProps.taskId); if(t)openDetail(t); },
+    eventDrop(info){ const t=tasks.find(t=>t.id===info.event.extendedProps.taskId); if(t){t.deadline=info.event.startStr.slice(0,10);saveTasks();updateSidebarWidgets();updateReminderBadge();refreshCalendar();renderMiniCal();} },
+    dateClick(info){ openModal('todo',info.dateStr); },
+    eventContent(arg){ const ov=arg.event.extendedProps.overdue; return {html:`<div class="px-1 py-0.5 flex items-center gap-1 overflow-hidden">${ov?'<i class="fa-solid fa-triangle-exclamation text-red-400" style="font-size:9px;flex-shrink:0;"></i>':''}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.72rem;font-weight:500;">${escHtml(arg.event.title)}</span></div>`}; }
+  });
+  fullCalInstance.render();
+}
+function refreshCalendar(){ if(!fullCalInstance)return; const fs=document.getElementById('filter-status').value,fp=document.getElementById('filter-priority').value,ft=document.getElementById('filter-tag').value,fa=document.getElementById('filter-assignee').value; fullCalInstance.removeAllEvents(); tasksToEvents(fs,fp,ft,fa).forEach(e=>fullCalInstance.addEvent(e)); }
+function clearFilters(){ ['filter-status','filter-priority','filter-tag','filter-assignee'].forEach(id=>document.getElementById(id).value=''); refreshCalendar(); }
+function populateTagFilter(){ const sel=document.getElementById('filter-tag'); const tags=[...new Set(tasks.map(t=>t.tag).filter(Boolean))]; sel.innerHTML='<option value="">All Projects</option>'+tags.map(t=>`<option value="${escHtml(t)}">${escHtml(t)}</option>`).join(''); }
+
+// ╔══════════════════════════════════════════════╗
+// ║  MINI CALENDAR                               ║
+// ╚══════════════════════════════════════════════╝
+function renderMiniCal(){
+  const year=miniCalDate.getFullYear(),month=miniCalDate.getMonth();
+  document.getElementById('mini-cal-label').textContent=new Date(year,month,1).toLocaleDateString('en-US',{month:'long',year:'numeric'});
+  const dc=document.getElementById('mini-cal-days'); dc.innerHTML='';
+  const firstDay=new Date(year,month,1).getDay(),dIM=new Date(year,month+1,0).getDate(),dIPM=new Date(year,month,0).getDate();
+  const todayKey=fmtIso(new Date());
+  const deadlineDays={};
+  tasks.forEach(t=>{if(t.deadline){const d=new Date(t.deadline+'T00:00:00');if(d.getFullYear()===year&&d.getMonth()===month){if(!deadlineDays[d.getDate()])deadlineDays[d.getDate()]={overdue:false};if(isOverdue(t.deadline))deadlineDays[d.getDate()].overdue=true;}}});
+  for(let i=firstDay-1;i>=0;i--){const el=document.createElement('div');el.className='mini-cal-day other-month';el.textContent=dIPM-i;dc.appendChild(el);}
+  for(let d=1;d<=dIM;d++){const el=document.createElement('div');const ds=`${year}-${String(month+1).padStart(2,'0')}-${String(d).padStart(2,'0')}`;el.className='mini-cal-day';if(ds===todayKey)el.classList.add('today');if(deadlineDays[d]){el.classList.add('has-task');if(deadlineDays[d].overdue)el.classList.add('overdue-dot');}el.textContent=d;el.onclick=()=>{if(fullCalInstance){switchView('calendar',null);setTimeout(()=>fullCalInstance.gotoDate(ds),100);}};dc.appendChild(el);}
+  const totalCells=Math.ceil((firstDay+dIM)/7)*7;
+  for(let d=1;d<=totalCells-(firstDay+dIM);d++){const el=document.createElement('div');el.className='mini-cal-day other-month';el.textContent=d;dc.appendChild(el);}
+}
+function miniCalPrev(){ miniCalDate=new Date(miniCalDate.getFullYear(),miniCalDate.getMonth()-1,1); renderMiniCal(); }
+function miniCalNext(){ miniCalDate=new Date(miniCalDate.getFullYear(),miniCalDate.getMonth()+1,1); renderMiniCal(); }
+
+// ╔══════════════════════════════════════════════╗
+// ║  SIDEBAR WIDGETS                             ║
+// ╚══════════════════════════════════════════════╝
+function updateSidebarWidgets(){
+  renderMiniCal();
+  const now=new Date();
+  const upcoming=tasks.filter(t=>t.deadline&&t.col!=='done').map(t=>({...t,_d:new Date(t.deadline+'T00:00:00')})).sort((a,b)=>a._d-b._d).slice(0,4);
+  const list=document.getElementById('upcoming-list');
+  if(!upcoming.length){list.innerHTML='<div class="text-xs text-slate-600 px-1">No upcoming deadlines</div>';return;}
+  list.innerHTML=upcoming.map(t=>{const overdue=isOverdue(t.deadline);const daysLeft=Math.ceil((t._d-now)/86400000);const colors={high:'#ef4444',medium:'#f59e0b',low:'#22c55e'};const bc=colors[t.priority]||'#64748b';const label=overdue?'Overdue':daysLeft===0?'Today':daysLeft===1?'Tomorrow':`${daysLeft}d`;return`<div onclick="editTask('${t.id}',{stopPropagation:()=>{}})" class="flex items-center gap-2 p-2 rounded-xl bg-surface-700 border border-surface-500 cursor-pointer hover:border-surface-400 transition-all"><div class="w-1 self-stretch rounded-full flex-shrink-0" style="background:${bc}"></div><div class="flex-1 min-w-0"><div class="text-xs font-semibold text-white truncate">${escHtml(t.title)}</div><div class="text-xs ${overdue?'text-red-400':'text-slate-500'}">${label}</div></div></div>`;}).join('');
+}
+function updateReminderBadge(){
+  const soon=tasks.filter(t=>t.deadline&&t.col!=='done'&&(()=>{const d=new Date(t.deadline+'T23:59:59');return d<new Date(Date.now()+2*86400000);})());
+  const badge=document.getElementById('reminder-count');
+  if(soon.length>0){badge.textContent=soon.length;badge.style.display='flex';}else{badge.style.display='none';}
+  const rl=document.getElementById('reminder-list');
+  if(!soon.length){rl.innerHTML='<div class="text-xs text-slate-500 text-center py-4">No reminders 🎉</div>';return;}
+  rl.innerHTML=soon.map(t=>{const overdue=isOverdue(t.deadline);return`<div class="flex items-start gap-3 p-3 rounded-xl ${overdue?'bg-red-500/10 border border-red-500/20':'bg-amber-500/10 border border-amber-500/20'}"><i class="fa-solid fa-${overdue?'triangle-exclamation text-red-400':'clock text-amber-400'} mt-0.5 text-sm"></i><div><div class="text-sm font-semibold ${overdue?'text-red-300':'text-amber-300'}">${escHtml(t.title)}</div><div class="text-xs ${overdue?'text-red-400':'text-amber-400'}">${overdue?'Overdue: ':'Due: '}${fmtDate(t.deadline)}</div></div></div>`;}).join('');
+}
+function toggleReminderPanel(){ reminderOpen=!reminderOpen; document.getElementById('reminder-panel').classList.toggle('hidden',!reminderOpen); }
+document.addEventListener('click',e=>{ if(reminderOpen&&!e.target.closest('#reminder-panel')&&!e.target.closest('#reminder-btn')){reminderOpen=false;document.getElementById('reminder-panel').classList.add('hidden');} });
+
+// ╔══════════════════════════════════════════════╗
+// ║  WHITEBOARD ENGINE                           ║
+// ╚══════════════════════════════════════════════╝
+const WB_COLORS = { yellow:'#fde68a', red:'#fecaca', green:'#bbf7d0', blue:'#bfdbfe', purple:'#e9d5ff', pink:'#fbcfe8', orange:'#fed7aa', teal:'#99f6e4' };
+const STICKY_COLORS_DARK = { '#f59e0b':'#fde68a','#ef4444':'#fecaca','#22c55e':'#bbf7d0','#3b82f6':'#bfdbfe','#a855f7':'#e9d5ff','#f1f5f9':'#f8fafc','#1e293b':'#1e293b' };
+
+let wbState = {
+  activeBoardId: 'board-1',
+  boards: {
+    'board-1': { id:'board-1', name:'Meeting Room', color:'#f59e0b', elements:[], strokes:[], created:Date.now() },
+    'board-2': { id:'board-2', name:'Brainstorm Ideas', color:'#22c55e', elements:[], strokes:[], created:Date.now() },
+    'board-3': { id:'board-3', name:'Sprint Planning', color:'#3b82f6', elements:[], strokes:[], created:Date.now() },
+    'board-4': { id:'board-4', name:'Random Discussion', color:'#a855f7', elements:[], strokes:[], created:Date.now() },
+  }
+};
+
+let wbTool = 'select';
+let wbColor = '#f59e0b';
+let wbStrokeSize = 3;
+let wbZoomLevel = 1;
+let wbOffset = { x:0, y:0 };
+let wbCanvas, wbCtx;
+let wbDrawing = false;
+let wbCurrentPath = [];
+let wbShapeStart = null;
+let wbTempShape = null;
+let wbPanning = false;
+let wbPanStart = null;
+let wbHistory = [];
+let wbHistoryIndex = -1;
+let wbInitialized = false;
+let wbSelectedEl = null;
+let wbDragEl = null, wbDragStart = null, wbElStartPos = null;
+let wbResizeEl = null, wbResizeStart = null, wbElStartSize = null;
+let wbBoardPanelOpen = false;
+
+// Simulated presence cursors
+const PRESENCE_USERS = [
+  { id:'alice', name:'Alice', color:'#f472b6', x:0.3, y:0.4, active:false },
+  { id:'bob',   name:'Bob',   color:'#34d399', x:0.6, y:0.3, active:false },
+];
+
+function loadBoards(){
+  const s=localStorage.getItem(BOARDS_KEY);
+  if(s){ try{ wbState=JSON.parse(s); }catch(e){} }
+}
+function saveBoards(){
+  localStorage.setItem(BOARDS_KEY,JSON.stringify(wbState));
+}
+
+function initWhiteboard(){
+  if(wbInitialized) { renderBoardList(); renderAllElements(); redrawCanvas(); return; }
+  wbInitialized=true;
+  loadBoards();
+
+  wbCanvas=document.getElementById('wb-draw-canvas');
+  wbCtx=wbCanvas.getContext('2d');
+  resizeCanvas();
+
+  const container=document.getElementById('wb-canvas-container');
+  container.addEventListener('mousedown',wbMouseDown);
+  container.addEventListener('mousemove',wbMouseMove);
+  container.addEventListener('mouseup',wbMouseUp);
+  container.addEventListener('wheel',wbWheel,{passive:false});
+  container.addEventListener('touchstart',wbTouchStart,{passive:false});
+  container.addEventListener('touchmove',wbTouchMove,{passive:false});
+  container.addEventListener('touchend',wbTouchEnd);
+
+  window.addEventListener('resize',()=>{ resizeCanvas(); redrawCanvas(); });
+
+  renderBoardList();
+  renderAllElements();
+  redrawCanvas();
+  startPresenceSimulation();
+}
+
+function resizeCanvas(){
+  if(!wbCanvas)return;
+  const c=document.getElementById('wb-canvas-container');
+  wbCanvas.width=c.clientWidth;
+  wbCanvas.height=c.clientHeight;
+}
+
+// ── TOOL / COLOR / SIZE ──
+function setTool(tool){
+  wbTool=tool;
+  document.querySelectorAll('.wb-tool-btn').forEach(b=>b.classList.remove('active'));
+  const btn=document.getElementById('tool-'+tool);
+  if(btn)btn.classList.add('active');
+  const container=document.getElementById('wb-canvas-container');
+  container.className=container.className.replace(/tool-\S+/g,'').trim();
+  container.classList.add('tool-'+tool);
+  deselectAll();
+}
+
+function setColor(dotEl){
+  wbColor=dotEl.dataset.color;
+  document.querySelectorAll('.wb-color-dot').forEach(d=>d.classList.remove('active'));
+  dotEl.classList.add('active');
+}
+function setStrokeSize(v){ wbStrokeSize=parseInt(v); }
+
+// ── CANVAS COORD TRANSFORM ──
+function screenToCanvas(sx,sy){
+  return { x:(sx-wbOffset.x)/wbZoomLevel, y:(sy-wbOffset.y)/wbZoomLevel };
+}
+function canvasToScreen(cx,cy){
+  return { x:cx*wbZoomLevel+wbOffset.x, y:cy*wbZoomLevel+wbOffset.y };
+}
+
+// ── MOUSE EVENTS ──
+function getRelativePos(e){
+  const rect=document.getElementById('wb-canvas-container').getBoundingClientRect();
+  return { x:e.clientX-rect.left, y:e.clientY-rect.top };
+}
+
+function wbMouseDown(e){
+  if(e.target.closest('.wb-tool-btn,.wb-tool-separator,#wb-toolbar,#wb-zoom-indicator,#wb-board-name,#board-list-panel')) return;
+  if(e.target.closest('.wb-el') && (wbTool==='select'||wbTool==='sticky'||wbTool==='text')) return; // handled by element
+
+  const pos=getRelativePos(e);
+  const cp=screenToCanvas(pos.x,pos.y);
+
+  if(wbTool==='pan'||e.button===1||(e.altKey)){
+    wbPanning=true; wbPanStart={x:e.clientX-wbOffset.x,y:e.clientY-wbOffset.y};
+    document.getElementById('wb-canvas-container').classList.add('panning');
+    return;
+  }
+  if(wbTool==='select'){ deselectAll(); return; }
+  if(wbTool==='pen'||wbTool==='highlighter'){
+    wbDrawing=true; wbCurrentPath=[cp];
+    wbCtx.beginPath(); wbCtx.moveTo(pos.x,pos.y);
+    return;
+  }
+  if(wbTool==='eraser'){
+    wbDrawing=true; wbCurrentPath=[cp];
+    return;
+  }
+  if(wbTool==='rect'||wbTool==='circle'||wbTool==='arrow'){
+    wbDrawing=true; wbShapeStart=cp;
+    return;
+  }
+}
+
+function wbMouseMove(e){
+  const pos=getRelativePos(e);
+  const cp=screenToCanvas(pos.x,pos.y);
+
+  if(wbPanning){
+    wbOffset={x:e.clientX-wbPanStart.x,y:e.clientY-wbPanStart.y};
+    applyTransform(); redrawCanvas(); return;
+  }
+  if(!wbDrawing)return;
+
+  if(wbTool==='pen'||wbTool==='highlighter'){
+    wbCurrentPath.push(cp);
+    const prev=wbCurrentPath[wbCurrentPath.length-2];
+    wbCtx.lineWidth=wbTool==='highlighter'?wbStrokeSize*4:wbStrokeSize;
+    wbCtx.strokeStyle=wbTool==='highlighter'?wbColor+'88':wbColor;
+    wbCtx.lineCap='round'; wbCtx.lineJoin='round';
+    wbCtx.globalAlpha=wbTool==='highlighter'?0.5:1;
+    wbCtx.beginPath();
+    wbCtx.moveTo(prev.x*wbZoomLevel+wbOffset.x, prev.y*wbZoomLevel+wbOffset.y);
+    wbCtx.lineTo(pos.x, pos.y);
+    wbCtx.stroke(); wbCtx.globalAlpha=1;
+    return;
+  }
+  if(wbTool==='eraser'){
+    eraseAtPoint(cp); wbCurrentPath.push(cp);
+    return;
+  }
+  if(wbShapeStart&&(wbTool==='rect'||wbTool==='circle'||wbTool==='arrow')){
+    wbTempShape={tool:wbTool,x1:wbShapeStart.x,y1:wbShapeStart.y,x2:cp.x,y2:cp.y,color:wbColor,size:wbStrokeSize};
+    redrawCanvas(); drawTempShape(); return;
+  }
+}
+
+function wbMouseUp(e){
+  document.getElementById('wb-canvas-container').classList.remove('panning');
+  if(wbPanning){ wbPanning=false; return; }
+  if(!wbDrawing){ wbDrawing=false; return; }
+  const pos=getRelativePos(e);
+  const cp=screenToCanvas(pos.x,pos.y);
+
+  if(wbTool==='pen'||wbTool==='highlighter'){
+    if(wbCurrentPath.length>1){
+      saveStroke({type:wbTool,path:[...wbCurrentPath],color:wbColor,size:wbStrokeSize});
+      pushHistory();
+    }
+    wbCurrentPath=[]; wbDrawing=false; return;
+  }
+  if(wbTool==='eraser'){ wbCurrentPath=[]; wbDrawing=false; redrawCanvas(); return; }
+  if(wbShapeStart&&(wbTool==='rect'||wbTool==='circle'||wbTool==='arrow')){
+    const dx=cp.x-wbShapeStart.x, dy=cp.y-wbShapeStart.y;
+    if(Math.abs(dx)>5||Math.abs(dy)>5){
+      saveStroke({type:wbTool,x1:wbShapeStart.x,y1:wbShapeStart.y,x2:cp.x,y2:cp.y,color:wbColor,size:wbStrokeSize});
+      pushHistory();
+    }
+    wbShapeStart=null; wbTempShape=null; wbDrawing=false; redrawCanvas(); return;
+  }
+  wbDrawing=false;
+}
+
+// ── TOUCH ──
+let wbLastTouchDist=null;
+function wbTouchStart(e){
+  if(e.touches.length===2){wbLastTouchDist=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);return;}
+  const touch=e.touches[0];
+  wbMouseDown({clientX:touch.clientX,clientY:touch.clientY,button:0,target:e.target,altKey:false});
+}
+function wbTouchMove(e){
+  e.preventDefault();
+  if(e.touches.length===2){
+    const dist=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);
+    if(wbLastTouchDist){const delta=(dist-wbLastTouchDist)/100;wbZoom(delta*0.5);}
+    wbLastTouchDist=dist;return;
+  }
+  const touch=e.touches[0];
+  wbMouseMove({clientX:touch.clientX,clientY:touch.clientY,target:touch.target});
+}
+function wbTouchEnd(e){wbLastTouchDist=null;wbMouseUp({clientX:0,clientY:0});}
+
+// ── DOUBLE CLICK → create sticky/text ──
+function wbDoubleClick(e){
+  if(e.target.closest('.wb-el,#wb-toolbar,#wb-zoom-indicator,#wb-board-name,#board-list-panel,.wb-tool-btn')) return;
+  const pos=getRelativePos(e);
+  const cp=screenToCanvas(pos.x,pos.y);
+  if(wbTool==='text'||wbTool==='select'){
+    addTextEl(cp.x,cp.y);
+  } else if(wbTool==='sticky'||wbTool==='select'){
+    addStickyNote(cp.x,cp.y);
+  } else {
+    addStickyNote(cp.x,cp.y);
+  }
+}
+
+// ── ERASER ──
+function eraseAtPoint(cp){
+  const board=wbState.boards[wbState.activeBoardId];
+  const r=20/wbZoomLevel;
+  board.strokes=board.strokes.filter(s=>{
+    if(s.path){return!s.path.some(p=>Math.hypot(p.x-cp.x,p.y-cp.y)<r);}
+    if(s.type==='rect'||s.type==='circle'||s.type==='arrow'){const mx=(s.x1+s.x2)/2,my=(s.y1+s.y2)/2;return Math.hypot(mx-cp.x,my-cp.y)>r*3;}
+    return true;
+  });
+  saveBoards(); redrawCanvas();
+}
+
+// ── SAVE STROKE ──
+function saveStroke(stroke){
+  const board=wbState.boards[wbState.activeBoardId];
+  board.strokes.push({id:uid(),...stroke});
+  saveBoards();
+}
+
+// ── DRAW CANVAS ──
+function redrawCanvas(){
+  if(!wbCtx)return;
+  wbCtx.clearRect(0,0,wbCanvas.width,wbCanvas.height);
+  const board=wbState.boards[wbState.activeBoardId];
+  if(!board)return;
+  board.strokes.forEach(s=>drawStroke(s));
+}
+function drawStroke(s){
+  wbCtx.save();
+  wbCtx.lineWidth=s.size||3;
+  wbCtx.strokeStyle=s.color||'#f59e0b';
+  wbCtx.lineCap='round'; wbCtx.lineJoin='round';
+
+  if(s.type==='pen'||s.type==='highlighter'){
+    if(s.type==='highlighter'){wbCtx.globalAlpha=0.45;wbCtx.lineWidth=(s.size||3)*4;}
+    if(!s.path||s.path.length<2){wbCtx.restore();return;}
+    wbCtx.beginPath();
+    s.path.forEach((p,i)=>{
+      const sx=p.x*wbZoomLevel+wbOffset.x, sy=p.y*wbZoomLevel+wbOffset.y;
+      i===0?wbCtx.moveTo(sx,sy):wbCtx.lineTo(sx,sy);
+    });
+    wbCtx.stroke();
+  } else if(s.type==='rect'){
+    const x1=s.x1*wbZoomLevel+wbOffset.x,y1=s.y1*wbZoomLevel+wbOffset.y;
+    const x2=s.x2*wbZoomLevel+wbOffset.x,y2=s.y2*wbZoomLevel+wbOffset.y;
+    wbCtx.beginPath(); wbCtx.strokeRect(x1,y1,x2-x1,y2-y1);
+  } else if(s.type==='circle'){
+    const x1=s.x1*wbZoomLevel+wbOffset.x,y1=s.y1*wbZoomLevel+wbOffset.y;
+    const x2=s.x2*wbZoomLevel+wbOffset.x,y2=s.y2*wbZoomLevel+wbOffset.y;
+    const rx=Math.abs(x2-x1)/2,ry=Math.abs(y2-y1)/2;
+    const cx=(x1+x2)/2,cy=(y1+y2)/2;
+    wbCtx.beginPath(); wbCtx.ellipse(cx,cy,rx,ry,0,0,Math.PI*2); wbCtx.stroke();
+  } else if(s.type==='arrow'){
+    const x1=s.x1*wbZoomLevel+wbOffset.x,y1=s.y1*wbZoomLevel+wbOffset.y;
+    const x2=s.x2*wbZoomLevel+wbOffset.x,y2=s.y2*wbZoomLevel+wbOffset.y;
+    drawArrow(wbCtx,x1,y1,x2,y2,s.color,s.size||3);
+  }
+  wbCtx.restore();
+}
+function drawArrow(ctx,x1,y1,x2,y2,color,size){
+  ctx.strokeStyle=color; ctx.fillStyle=color;
+  ctx.lineWidth=size; ctx.lineCap='round';
+  ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+  const angle=Math.atan2(y2-y1,x2-x1);
+  const hs=Math.max(10,size*4);
+  ctx.beginPath();
+  ctx.moveTo(x2,y2);
+  ctx.lineTo(x2-hs*Math.cos(angle-Math.PI/6),y2-hs*Math.sin(angle-Math.PI/6));
+  ctx.lineTo(x2-hs*Math.cos(angle+Math.PI/6),y2-hs*Math.sin(angle+Math.PI/6));
+  ctx.closePath(); ctx.fill();
+}
+function drawTempShape(){
+  if(!wbTempShape)return;
+  const s=wbTempShape;
+  wbCtx.save(); wbCtx.strokeStyle=s.color; wbCtx.lineWidth=s.size||3; wbCtx.lineCap='round';
+  const x1=s.x1*wbZoomLevel+wbOffset.x,y1=s.y1*wbZoomLevel+wbOffset.y;
+  const x2=s.x2*wbZoomLevel+wbOffset.x,y2=s.y2*wbZoomLevel+wbOffset.y;
+  if(s.tool==='rect'){wbCtx.beginPath();wbCtx.setLineDash([6,3]);wbCtx.strokeRect(x1,y1,x2-x1,y2-y1);}
+  else if(s.tool==='circle'){const rx=Math.abs(x2-x1)/2,ry=Math.abs(y2-y1)/2,cx=(x1+x2)/2,cy=(y1+y2)/2;wbCtx.beginPath();wbCtx.setLineDash([6,3]);wbCtx.ellipse(cx,cy,rx,ry,0,0,Math.PI*2);wbCtx.stroke();}
+  else if(s.tool==='arrow'){drawArrow(wbCtx,x1,y1,x2,y2,s.color,s.size||3);}
+  wbCtx.setLineDash([]); wbCtx.restore();
+}
+
+// ── APPLY TRANSFORM to elements ──
+function applyTransform(){
+  document.getElementById('wb-elements').style.transform=`translate(${wbOffset.x}px,${wbOffset.y}px) scale(${wbZoomLevel})`;
+  document.getElementById('wb-elements').style.transformOrigin='0 0';
+}
+
+// ── STICKY NOTES ──
+const STICKY_BG = ['#fde68a','#fecaca','#bbf7d0','#bfdbfe','#e9d5ff','#fbcfe8','#fed7aa','#99f6e4'];
+const STICKY_TEXT_COLOR = {'#fde68a':'#78350f','#fecaca':'#7f1d1d','#bbf7d0':'#14532d','#bfdbfe':'#1e3a5f','#e9d5ff':'#4a1d96','#fbcfe8':'#831843','#fed7aa':'#7c2d12','#99f6e4':'#134e4a','#1e293b':'#e2e8f0','#f8fafc':'#1e293b'};
+
+function stickyBgForColor(c){
+  const dark=document.documentElement.classList.contains('dark');
+  if(!dark) return STICKY_COLORS_DARK[c]||'#fde68a';
+  return STICKY_COLORS_DARK[c]||'#fde68a';
+}
+
+function addStickyNote(x,y,opts={}){
+  const board=wbState.boards[wbState.activeBoardId];
+  const bg=opts.bg||stickyBgForColor(wbColor);
+  const el={id:uid(),type:'sticky',x,y,w:opts.w||180,h:opts.h||140,bg,text:opts.text||'',rotation:opts.rotation||(Math.random()*4-2)};
+  board.elements.push(el);
+  saveBoards(); pushHistory();
+  renderElement(el);
+  // focus textarea
+  setTimeout(()=>{const ta=document.getElementById('ta-'+el.id);if(ta)ta.focus();},50);
+}
+
+function addTextEl(x,y,opts={}){
+  const board=wbState.boards[wbState.activeBoardId];
+  const textColor=document.documentElement.classList.contains('dark')?'#f1f5f9':'#1e293b';
+  const el={id:uid(),type:'text',x,y,w:opts.w||200,h:opts.h||50,color:opts.color||wbColor,text:opts.text||'',size:opts.size||20};
+  board.elements.push(el);
+  saveBoards(); pushHistory();
+  renderElement(el);
+  setTimeout(()=>{const ta=document.getElementById('ta-'+el.id);if(ta)ta.focus();},50);
+}
+
+function renderAllElements(){
+  const container=document.getElementById('wb-elements');
+  container.innerHTML='';
+  const board=wbState.boards[wbState.activeBoardId];
+  if(!board)return;
+  board.elements.forEach(el=>renderElement(el));
+  applyTransform();
+}
+
+function renderElement(el){
+  const container=document.getElementById('wb-elements');
+  // Remove existing
+  const existing=document.getElementById('el-'+el.id);
+  if(existing)existing.remove();
+
+  const wrapper=document.createElement('div');
+  wrapper.id='el-'+el.id;
+  wrapper.className='wb-el';
+  wrapper.style.left=el.x+'px';
+  wrapper.style.top=el.y+'px';
+  wrapper.style.width=el.w+'px';
+  wrapper.style.minHeight=el.h+'px';
+  if(el.rotation) wrapper.style.transform=`rotate(${el.rotation}deg)`;
+
+  if(el.type==='sticky'){
+    const textColor=STICKY_TEXT_COLOR[el.bg]||'#1e293b';
+    wrapper.innerHTML=`
+      <div class="wb-sticky" style="background:${el.bg};color:${textColor};width:${el.w}px;min-height:${el.h}px;">
+        <div class="sticky-actions">
+          <button class="sticky-action-btn" onclick="deleteElement('${el.id}')" title="Delete"><i class="fa-solid fa-xmark"></i></button>
+          <button class="sticky-action-btn" onclick="rotateStickyColor('${el.id}')" title="Change color"><i class="fa-solid fa-palette"></i></button>
+        </div>
+        <textarea id="ta-${el.id}" placeholder="Write your idea…" style="color:${textColor}"
+          oninput="updateElText('${el.id}',this.value)"
+          onblur="saveElText('${el.id}',this.value)"
+          onmousedown="stopProp(event)" onclick="stopProp(event)"
+        >${escHtml(el.text)}</textarea>
+        <div class="wb-resize-handle" onmousedown="startResize(event,'${el.id}')"></div>
+      </div>`;
+  } else if(el.type==='text'){
+    const isDark=document.documentElement.classList.contains('dark');
+    const textColor=isDark?'#f1f5f9':'#1e293b';
+    wrapper.innerHTML=`
+      <div class="wb-text" style="color:${el.color||textColor};min-width:80px;min-height:30px;">
+        <textarea id="ta-${el.id}" placeholder="Type here…" style="color:${el.color||textColor};font-size:${el.size||20}px;width:${el.w}px;min-height:30px;"
+          oninput="updateElText('${el.id}',this.value);autoResizeTA(this)"
+          onblur="saveElText('${el.id}',this.value)"
+          onmousedown="stopProp(event)" onclick="stopProp(event)"
+          rows="1"
+        >${escHtml(el.text)}</textarea>
+      </div>`;
+    setTimeout(()=>{const ta=document.getElementById('ta-'+el.id);if(ta)autoResizeTA(ta);},10);
+  }
+
+  // Drag behavior for element
+  wrapper.addEventListener('mousedown',e=>startElDrag(e,el.id));
+  container.appendChild(wrapper);
+}
+
+function stopProp(e){ e.stopPropagation(); }
+function autoResizeTA(ta){ ta.style.height='auto'; ta.style.height=ta.scrollHeight+'px'; }
+
+function updateElText(id,val){
+  const board=wbState.boards[wbState.activeBoardId];
+  const el=board.elements.find(e=>e.id===id);
+  if(el) el.text=val;
+}
+function saveElText(id,val){ updateElText(id,val); saveBoards(); }
+
+function deleteElement(id){
+  const board=wbState.boards[wbState.activeBoardId];
+  board.elements=board.elements.filter(e=>e.id!==id);
+  const dom=document.getElementById('el-'+id);
+  if(dom)dom.remove();
+  saveBoards(); pushHistory();
+}
+
+function rotateStickyColor(id){
+  const board=wbState.boards[wbState.activeBoardId];
+  const el=board.elements.find(e=>e.id===id);
+  if(!el)return;
+  const idx=(STICKY_BG.indexOf(el.bg)+1)%STICKY_BG.length;
+  el.bg=STICKY_BG[idx];
+  saveBoards();
+  renderElement(el);
+}
+
+// ── ELEMENT DRAG ──
+function startElDrag(e,id){
+  if(wbTool!=='select'&&wbTool!=='sticky'&&wbTool!=='text') return;
+  if(e.target.tagName==='TEXTAREA'||e.target.closest('.sticky-action-btn,.wb-resize-handle')) return;
+  e.stopPropagation();
+  wbDragEl=id;
+  const board=wbState.boards[wbState.activeBoardId];
+  const el=board.elements.find(e=>e.id===id);
+  wbDragStart={x:e.clientX,y:e.clientY};
+  wbElStartPos={x:el.x,y:el.y};
+  // Deselect others
+  deselectAll();
+  const domEl=document.getElementById('el-'+id);
+  if(domEl){ domEl.querySelector('.wb-sticky,.wb-text,.wb-shape')?.classList.add('selected'); wbSelectedEl=id; }
+  const onMove=e2=>{
+    if(!wbDragEl)return;
+    const dx=(e2.clientX-wbDragStart.x)/wbZoomLevel;
+    const dy=(e2.clientY-wbDragStart.y)/wbZoomLevel;
+    const el2=board.elements.find(e=>e.id===wbDragEl);
+    if(el2){ el2.x=wbElStartPos.x+dx; el2.y=wbElStartPos.y+dy; const dom=document.getElementById('el-'+wbDragEl); if(dom){dom.style.left=el2.x+'px';dom.style.top=el2.y+'px';} }
+  };
+  const onUp=()=>{ if(wbDragEl){saveBoards();wbDragEl=null;} document.removeEventListener('mousemove',onMove); document.removeEventListener('mouseup',onUp); };
+  document.addEventListener('mousemove',onMove);
+  document.addEventListener('mouseup',onUp);
+}
+
+function startResize(e,id){
+  e.stopPropagation(); e.preventDefault();
+  const board=wbState.boards[wbState.activeBoardId];
+  const el=board.elements.find(e=>e.id===id);
+  const startX=e.clientX, startY=e.clientY;
+  const startW=el.w, startH=el.h;
+  const onMove=e2=>{
+    const dx=(e2.clientX-startX)/wbZoomLevel;
+    const dy=(e2.clientY-startY)/wbZoomLevel;
+    el.w=Math.max(120,startW+dx); el.h=Math.max(80,startH+dy);
+    const dom=document.getElementById('el-'+id);
+    if(dom){ dom.style.width=el.w+'px'; dom.style.minHeight=el.h+'px'; const sticky=dom.querySelector('.wb-sticky'); if(sticky){sticky.style.width=el.w+'px';sticky.style.minHeight=el.h+'px';} }
+  };
+  const onUp=()=>{ saveBoards(); document.removeEventListener('mousemove',onMove); document.removeEventListener('mouseup',onUp); };
+  document.addEventListener('mousemove',onMove);
+  document.addEventListener('mouseup',onUp);
+}
+
+function deselectAll(){
+  document.querySelectorAll('.wb-sticky.selected,.wb-text.selected,.wb-shape.selected').forEach(el=>el.classList.remove('selected'));
+  wbSelectedEl=null;
+}
+
+// ── ZOOM & PAN ──
+function wbZoom(delta){
+  const c=document.getElementById('wb-canvas-container');
+  const cx=c.clientWidth/2, cy=c.clientHeight/2;
+  const newZoom=Math.min(4,Math.max(0.2,wbZoomLevel+delta));
+  wbOffset.x=cx-(cx-wbOffset.x)*(newZoom/wbZoomLevel);
+  wbOffset.y=cy-(cy-wbOffset.y)*(newZoom/wbZoomLevel);
+  wbZoomLevel=newZoom;
+  applyTransform(); redrawCanvas();
+  document.getElementById('wb-zoom-text').textContent=Math.round(wbZoomLevel*100)+'%';
+}
+function wbWheel(e){
+  e.preventDefault();
+  if(e.ctrlKey||e.metaKey){ wbZoom(-e.deltaY*0.003); return; }
+  wbOffset.x-=e.deltaX; wbOffset.y-=e.deltaY;
+  applyTransform(); redrawCanvas();
+}
+function wbResetView(){ wbZoomLevel=1; wbOffset={x:0,y:0}; applyTransform(); redrawCanvas(); document.getElementById('wb-zoom-text').textContent='100%'; }
+
+// ── HISTORY ──
+function pushHistory(){
+  const board=wbState.boards[wbState.activeBoardId];
+  const snap=JSON.stringify({elements:board.elements,strokes:board.strokes});
+  wbHistory=wbHistory.slice(0,wbHistoryIndex+1);
+  wbHistory.push(snap);
+  if(wbHistory.length>50)wbHistory.shift();
+  wbHistoryIndex=wbHistory.length-1;
+}
+function wbUndo(){
+  if(wbHistoryIndex<=0)return;
+  wbHistoryIndex--;
+  const snap=JSON.parse(wbHistory[wbHistoryIndex]);
+  const board=wbState.boards[wbState.activeBoardId];
+  board.elements=snap.elements; board.strokes=snap.strokes;
+  saveBoards(); renderAllElements(); redrawCanvas();
+}
+function wbRedo(){
+  if(wbHistoryIndex>=wbHistory.length-1)return;
+  wbHistoryIndex++;
+  const snap=JSON.parse(wbHistory[wbHistoryIndex]);
+  const board=wbState.boards[wbState.activeBoardId];
+  board.elements=snap.elements; board.strokes=snap.strokes;
+  saveBoards(); renderAllElements(); redrawCanvas();
+}
+function wbClearAll(){
+  if(!confirm('Clear the entire board? This cannot be undone.'))return;
+  const board=wbState.boards[wbState.activeBoardId];
+  board.elements=[]; board.strokes=[];
+  saveBoards(); renderAllElements(); redrawCanvas(); pushHistory();
+}
+
+// ── BOARD LIST ──
+function renderBoardList(){
+  const list=document.getElementById('board-list');
+  list.innerHTML='';
+  Object.values(wbState.boards).forEach(b=>{
+    const item=document.createElement('div');
+    item.className=`board-list-item ${b.id===wbState.activeBoardId?'active':''}`;
+    item.innerHTML=`
+      <div class="board-dot flex-shrink-0" style="background:${b.color}"></div>
+      <span class="text-sm ${b.id===wbState.activeBoardId?'text-white font-semibold':'text-slate-400'} truncate flex-1">${escHtml(b.name)}</span>
+      <button onclick="deleteBoardFromList(event,'${b.id}')" class="text-slate-600 hover:text-red-400 transition-colors ml-1 text-xs opacity-0 group-hover:opacity-100" style="display:${b.id===wbState.activeBoardId?'block':'none'}"><i class="fa-solid fa-xmark"></i></button>`;
+    item.addEventListener('mouseenter',()=>item.querySelector('button')&&(item.querySelector('button').style.display='block'));
+    item.addEventListener('mouseleave',()=>item.querySelector('button')&&b.id!==wbState.activeBoardId&&(item.querySelector('button').style.display='none'));
+    item.addEventListener('click',e=>{ if(e.target.closest('button'))return; switchBoard(b.id); });
+    list.appendChild(item);
+  });
+}
+function switchBoard(id){
+  wbState.activeBoardId=id;
+  saveBoards();
+  document.getElementById('wb-board-name-text').textContent=wbState.boards[id]?.name||'Board';
+  document.getElementById('navbar-title').textContent=wbState.boards[id]?.name||'Whiteboard';
+  wbHistory=[]; wbHistoryIndex=-1;
+  pushHistory();
+  renderAllElements(); redrawCanvas(); renderBoardList();
+}
+function createNewBoard(){
+  const colors=['#f59e0b','#ef4444','#22c55e','#3b82f6','#a855f7','#ec4899','#06b6d4'];
+  const id='board-'+uid();
+  const color=colors[Math.floor(Math.random()*colors.length)];
+  const name=`Board ${Object.keys(wbState.boards).length+1}`;
+  wbState.boards[id]={id,name,color,elements:[],strokes:[],created:Date.now()};
+  saveBoards(); switchBoard(id); renderBoardList();
+}
+function deleteBoardFromList(e,id){
+  e.stopPropagation();
+  if(Object.keys(wbState.boards).length<=1){alert('Cannot delete the last board.');return;}
+  if(!confirm('Delete this board?'))return;
+  delete wbState.boards[id];
+  if(wbState.activeBoardId===id) wbState.activeBoardId=Object.keys(wbState.boards)[0];
+  saveBoards(); switchBoard(wbState.activeBoardId); renderBoardList();
+}
+function toggleBoardPanel(){
+  wbBoardPanelOpen=!wbBoardPanelOpen;
+  document.getElementById('board-list-panel').classList.toggle('hidden-panel',!wbBoardPanelOpen);
+}
+
+// ── RENAME BOARD ──
+function startRenameBoard(e){
+  e.stopPropagation();
+  const nameEl=document.getElementById('wb-board-name-text');
+  const current=nameEl.textContent;
+  nameEl.innerHTML=`<input class="rename-input" value="${escHtml(current)}" maxlength="30"/>`;
+  const input=nameEl.querySelector('input');
+  input.select();
+  input.addEventListener('blur',()=>finishRename(input.value));
+  input.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='Escape')input.blur();});
+  input.addEventListener('mousedown',e=>e.stopPropagation());
+}
+function finishRename(val){
+  const name=val.trim()||'Untitled Board';
+  wbState.boards[wbState.activeBoardId].name=name;
+  saveBoards();
+  document.getElementById('wb-board-name-text').textContent=name;
+  document.getElementById('navbar-title').textContent=name;
+  renderBoardList();
+}
+
+// ── EXPORT BOARD ──
+function exportBoard(){
+  const container=document.getElementById('wb-canvas-container');
+  // Use html2canvas if available, otherwise just download the canvas
+  const a=document.createElement('a');
+  a.download=`${wbState.boards[wbState.activeBoardId]?.name||'board'}.png`;
+  a.href=wbCanvas.toDataURL('image/png');
+  a.click();
+}
+
+// ── PRESENCE SIMULATION ──
+function startPresenceSimulation(){
+  let aliceActive=false, bobActive=false;
+  // Randomly show cursors
+  setInterval(()=>{
+    const c=document.getElementById('wb-canvas-container');
+    if(!c)return;
+    const w=c.clientWidth, h=c.clientHeight;
+    [
+      {id:'alice',name:'Alice',color:'#f472b6'},
+      {id:'bob',name:'Bob',color:'#34d399'}
+    ].forEach((u,i)=>{
+      let cursorEl=document.getElementById('presence-'+u.id);
+      if(Math.random()<0.3&&currentView==='boards'){
+        const x=Math.random()*w*0.8+w*0.1;
+        const y=Math.random()*h*0.7+h*0.1;
+        if(!cursorEl){
+          cursorEl=document.createElement('div');
+          cursorEl.id='presence-'+u.id;
+          cursorEl.className='presence-cursor';
+          cursorEl.innerHTML=`<svg class="presence-cursor-arrow" viewBox="0 0 20 20"><path d="M0 0 L0 14 L4 10 L8 18 L10 17 L6 9 L12 9 Z" fill="${u.color}" stroke="white" stroke-width="0.5"/></svg><span class="presence-cursor-label" style="background:${u.color};color:white;">${u.name}</span>`;
+          document.getElementById('wb-cursors').appendChild(cursorEl);
+        }
+        cursorEl.style.left=x+'px'; cursorEl.style.top=y+'px'; cursorEl.style.opacity='1';
+      } else if(cursorEl&&Math.random()<0.1){
+        cursorEl.style.opacity='0';
+      }
+    });
+  },2000);
+}
+
+// ╔══════════════════════════════════════════════╗
+// ║  GLOBAL UI                                   ║
+// ╚══════════════════════════════════════════════╝
+function toggleSidebar(){
+  document.getElementById('sidebar').classList.toggle('collapsed');
+  if(fullCalInstance) setTimeout(()=>fullCalInstance.updateSize(),350);
+}
+function toggleDark(){
+  document.documentElement.classList.toggle('dark');
+  document.getElementById('dark-icon').className=document.documentElement.classList.contains('dark')?'fa-solid fa-moon':'fa-solid fa-sun';
+  localStorage.setItem('flowboard_dark',document.documentElement.classList.contains('dark')?'1':'0');
+  if(wbInitialized) redrawCanvas();
+}
+document.addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT'||e.target.tagName==='TEXTAREA') return;
+  if(e.key==='Escape'){closeModal();closeDetail();reminderOpen=false;document.getElementById('reminder-panel').classList.add('hidden');wbBoardPanelOpen=false;document.getElementById('board-list-panel').classList.add('hidden-panel');}
+  if((e.ctrlKey||e.metaKey)&&e.key==='k'){e.preventDefault();document.getElementById('search-input').focus();}
+  if((e.ctrlKey||e.metaKey)&&e.key==='n'&&currentView!=='boards'){e.preventDefault();openModal();}
+  if((e.ctrlKey||e.metaKey)&&e.key==='z'&&currentView==='boards'){e.preventDefault();wbUndo();}
+  if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key==='Z'&&currentView==='boards'){e.preventDefault();wbRedo();}
+  // Whiteboard shortcuts
+  if(currentView==='boards'){
+    if(e.key==='v')setTool('select');
+    if(e.key==='s')setTool('sticky');
+    if(e.key==='t')setTool('text');
+    if(e.key==='p')setTool('pen');
+    if(e.key==='h')setTool('highlighter');
+    if(e.key==='e')setTool('eraser');
+    if(e.key==='r')setTool('rect');
+    if(e.key==='c')setTool('circle');
+    if(e.key==='a')setTool('arrow');
+    if(e.key===' '){e.preventDefault();setTool('pan');}
+    if((e.key==='Delete'||e.key==='Backspace')&&wbSelectedEl){deleteElement(wbSelectedEl);}
+  }
+});
+document.getElementById('task-title').addEventListener('keydown',e=>{ if(e.key==='Enter')saveTask(); });
+
+// ╔══════════════════════════════════════════════╗
+// ║  INIT                                        ║
+// ╚══════════════════════════════════════════════╝
+(function init(){
+  const darkPref=localStorage.getItem('flowboard_dark');
+  if(darkPref==='0'){document.documentElement.classList.remove('dark');document.getElementById('dark-icon').className='fa-solid fa-sun';}
+  if(window.innerWidth<768)document.getElementById('sidebar').classList.add('collapsed');
+  loadTasks(); populateTagFilter(); render();
+})();
+</script>
+</body>
+</html>
